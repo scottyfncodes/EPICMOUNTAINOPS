@@ -2,7 +2,7 @@
  * Content integrity rules shared by the API (authoritative) and the client
  * (early feedback). Pure functions — unit tested in tests/unit.
  */
-import { validateProgram } from './programs'
+import { validateProgram } from './programs.js'
 import type { BodyLandmark, CalloutKind, Entity, EntityType, FlowEdge, FlowNode, NodeKind, Source, Status, Workflow } from './types'
 
 export const ENTITY_TYPES: EntityType[] = ['department', 'workflow', 'system', 'equipment', 'glossary', 'note', 'source', 'answer', 'program']
