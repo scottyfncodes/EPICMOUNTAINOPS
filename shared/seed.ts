@@ -1346,7 +1346,399 @@ const answers: Answer[] = [
   },
 ]
 
-export const SEED_VERSION = 3
+/* ------------------------------------------------------------------ */
+/* Content v4 — the public Epic Mountain Gear pages                   */
+/* Read 28 Nov 2026. Each answer restates only what its linked public  */
+/* page says, names the page as its source, and stays Not verified:    */
+/* public pages change, so a lead confirms before anything is quoted   */
+/* as policy. Nothing here is non-public.                              */
+/* ------------------------------------------------------------------ */
+const T4 = '2026-11-28T18:00:00.000Z'
+const EMG = 'https://www.epicmountaingear.com/pages/'
+const READ_ON = '2026-11-28'
+
+const pub = (id: string, title: string, path: string, description: string): Source => ({
+  id,
+  type: 'source',
+  kind: 'document',
+  title,
+  url: EMG + path,
+  date: READ_ON,
+  description: `${description} Read on 28 Nov 2026. Public pages change — confirm in store before quoting anything as policy.`,
+  authorized: false,
+  status: 'unverified',
+  illustrative: false,
+  createdAt: T4,
+  updatedAt: T4,
+  sourceIds: [],
+})
+
+const publicSources: Source[] = [
+  pub('src-pub-jrt-program', 'Ski & Snowboard Junior Trade — public program page', 'junior-trade-ski-snowboard-program', 'Package contents, starting prices, size ranges, appointments and the FAQ.'),
+  pub('src-pub-season-rentals', 'Season ski & board rentals — public page', 'colorado-season-ski-snowboard-rentals', 'Season rental packages, prices, sizes, pickup and return, and the FAQ.'),
+  pub('src-pub-day-rentals', 'Ski & snowboard rentals — public page', 'ski-board-rentals', 'Day rentals (My Epic Gear): booking discounts, pass holder savings and packages.'),
+  pub('src-pub-tunes', 'Ski & snowboard tunes — public page', 'ski-and-snowboard-tunes', 'Tune and wax services, prices, repairs, turnaround and pass holder tune benefits.'),
+  pub('src-pub-boot-fit', 'Expert boot fitting — public page', 'expert-boot-fit', 'Boot fitting packages (Basic, Performance Fit, Premium Fit) and the foot scan.'),
+  pub('src-pub-guarantee', 'Performance Guarantee — public page', 'performance-guarantee', 'What the Performance Guarantee covers for skis, snowboards and boots (and bikes).'),
+  pub('src-pub-pass-holder', 'Epic Pass holder benefits — public page', 'pass-holder-benefits', 'Who qualifies for pass holder benefits, proof of purchase and the exclusions list.'),
+  pub('src-pub-locations', 'Store locations — public page', 'locations', 'The seven Epic Mountain Gear stores and their addresses.'),
+]
+
+const service: Department = {
+  id: 'dept-service',
+  type: 'department',
+  code: 'SVC',
+  accent: 'lichen',
+  emblem: 'none',
+  order: 4,
+  title: 'Service & Boot Fit',
+  tagline: 'Tunes, repairs, boot fitting & the guarantee',
+  summary: 'Tune and wax services, repairs, boot fitting packages and the Performance Guarantee.',
+  description:
+    'Built from the public Epic Mountain Gear service pages (read 28 Nov 2026). Prices and terms are as published there and are not verified here. The workflows linked below are illustrative starter structure.',
+  sections: [
+    sec('tunes', 'Tunes, wax & repairs', ['wf-jrt-tune', 'wf-jrt-repair']),
+    sec('boot-fit', 'Boot fitting', ['wf-ski-boot-fit']),
+  ],
+  responsibilities: [
+    'Tune, wax and repair intake, with a free estimate for repairs',
+    'Boot assessment, foot scan and fitting packages',
+    'Explaining the Performance Guarantee and pass holder service benefits',
+  ],
+  equipmentIds: ['eq-tuning-tools', 'eq-wax', 'eq-base-repair', 'eq-foot-measure'],
+  status: 'unverified',
+  illustrative: false,
+  createdAt: T4,
+  updatedAt: T4,
+  sourceIds: ['src-pub-tunes', 'src-pub-boot-fit', 'src-pub-guarantee'],
+}
+
+const pubAnswerBase = { ...answerBase, createdAt: T4, updatedAt: T4, status: 'unverified' as const, illustrative: false }
+const CONFIRM = 'Public pages change. Confirm current prices and terms with a lead before quoting them as policy.'
+const RENTALS = ['dept-ski', 'dept-snowboard']
+
+const publicAnswers: Answer[] = [
+  /* ---------------- Junior Trade ---------------- */
+  {
+    ...pubAnswerBase,
+    id: 'ans-jrt-package',
+    type: 'answer',
+    title: 'What comes in a Junior Trade package, and what does it cost?',
+    aka: ['package price', 'how much is junior trade', 'what’s included', 'starting price', 'used package', 'new package'],
+    answer:
+      'Each package includes skis or a snowboard, boots, bindings, ASTM (binding release check and adjustment), friction wax and free in-season size exchanges. The public page lists used packages from $164.99, new ski packages from $279.99, and new snowboard packages from $309.99 or $359.99.',
+    rules: ['Quote these as published “starting at” prices; the actual price depends on the equipment chosen.'],
+    exclusions: ['Epic Pass holder discounts don’t apply to Junior Trade ski and snowboard packages.'],
+    escalation: CONFIRM,
+    departmentIds: ['dept-jr-trades'],
+    sourceIds: ['src-pub-jrt-program'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'tradein' },
+      { type: 'answer', id: 'ans-jrt-new-price' },
+      { type: 'answer', id: 'ans-pass-holder' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-jrt-size-exchange',
+    type: 'answer',
+    title: 'The child outgrew their gear mid-season. Can they swap sizes?',
+    aka: ['size exchange', 'swap size', 'bigger size', 'grew', 'too small', 'mid-season'],
+    answer:
+      'Yes. The public page says in-season size exchanges are free: if the child needs a bigger size at any time during the season, the family brings the gear in and it’s exchanged for a bigger size at no charge.',
+    nextSteps: ['Fit the child for the next size as in a normal fitting.'],
+    escalation: 'How exchanges are recorded, and what happens when the next size is out of stock, haven’t been captured. Ask a lead.',
+    departmentIds: ['dept-jr-trades'],
+    sourceIds: ['src-pub-jrt-program'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'checkin-appt' },
+      { type: 'answer', id: 'ans-jrt-out-of-stock' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-jrt-sizes',
+    type: 'answer',
+    title: 'Is this child too big (or too small) for Junior Trade?',
+    aka: ['size range', 'too big', 'too small', 'how big', 'adult size', 'which sizes', 'cm'],
+    answer:
+      'Junior Trade covers skis 80–160 cm with ski boots 14.0–27.5, and snowboards 90–145 cm with snowboard boots kids’ 13 to adult 7 (each depending on the package). Outside those ranges, adult equipment is available to buy instead.',
+    rules: ['Every size is subject to availability.'],
+    escalation: CONFIRM,
+    departmentIds: ['dept-jr-trades'],
+    sourceIds: ['src-pub-jrt-program'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'ski-out' },
+      { type: 'answer', id: 'ans-season-sizes' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-jrt-appointments',
+    type: 'answer',
+    title: 'Does the family need an appointment? Can one cover two kids?',
+    aka: ['appointment', 'book', 'walk in', 'siblings', 'two kids', 'multiple children', 'wait time'],
+    answer:
+      'Appointments are highly recommended but not required. Walk-ins join a queue and are helped first come, first served once scheduled appointments are honored, so waits can be unpredictable. Each appointment covers one child, so siblings need one each.',
+    nextSteps: ['For a walk-in, explain the queue and the likely wait before they commit.'],
+    escalation: 'How the walk-in queue is run in store hasn’t been captured. Ask a lead.',
+    departmentIds: ['dept-jr-trades'],
+    sourceIds: ['src-pub-jrt-program'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'checkin-walk' },
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'checkin-appt' },
+    ],
+  },
+
+  /* ---------------- Rentals ---------------- */
+  {
+    ...pubAnswerBase,
+    id: 'ans-season-rental',
+    type: 'answer',
+    title: 'How much is a season rental, and what’s included?',
+    aka: ['season rental', 'seasonal', 'rent for the season', 'season lease', 'sport package', 'demo package', 'how much to rent'],
+    answer:
+      'The public page lists four season packages for 2026/27: Sport Ski and Sport Snowboard at $149 a year, and Demo Ski and Demo Snowboard at $249 a year. Boots, bindings and ski poles are included, and customers may bring their own boots to have the bindings fitted.',
+    rules: ['Models and brands vary by location and are first come, first served.', 'The price is the same whenever in the season they rent.'],
+    exclusions: ['Epic Mountain Rewards don’t apply to season rentals.'],
+    nextSteps: [
+      'Recommend reserving online; walk-ups are welcome but inventory is limited.',
+      'At pickup they need a credit card and ski or snowboard socks.',
+    ],
+    escalation: CONFIRM,
+    departmentIds: RENTALS,
+    sourceIds: ['src-pub-season-rentals'],
+    links: [
+      { type: 'answer', id: 'ans-season-return' },
+      { type: 'answer', id: 'ans-season-sizes' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-season-return',
+    type: 'answer',
+    title: 'When is season rental gear due back, and what if it’s lost or damaged?',
+    aka: ['return date', 'due back', 'end of season', 'lost', 'damaged', 'stolen', 'deposit'],
+    answer:
+      'Season rental gear goes back in store to the same location it came from by May 1, 2027. The renter is responsible for loss, damage or theft: a deposit is taken at pickup and applied if the gear isn’t returned or comes back damaged.',
+    escalation: 'The deposit amount and how damage is assessed haven’t been captured. Ask a lead.',
+    departmentIds: RENTALS,
+    sourceIds: ['src-pub-season-rentals'],
+    links: [
+      { type: 'workflow', id: 'wf-ski-return', nodeId: 'start' },
+      { type: 'answer', id: 'ans-season-rental' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-season-sizes',
+    type: 'answer',
+    title: 'Which sizes do season rentals come in? Are they for kids?',
+    aka: ['rental sizes', 'kids rental', 'boot size', 'pole size', 'wide board', 'child season rental'],
+    answer:
+      'Season rentals come in skis 135–185, snowboards 130–162 (with wide options), men’s ski boots 25–32, women’s ski boots 22–27, men’s snowboard boots 7–15, women’s snowboard boots 4–10 and poles 44–54. Smaller kids are usually better served by Junior Trade.',
+    rules: ['Gear is limited and no size is guaranteed until the customer is in store for pickup.'],
+    escalation: CONFIRM,
+    departmentIds: RENTALS,
+    sourceIds: ['src-pub-season-rentals'],
+    links: [
+      { type: 'answer', id: 'ans-jrt-sizes' },
+      { type: 'department', id: 'dept-jr-trades' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-day-rental-discounts',
+    type: 'answer',
+    title: 'Are there discounts on day rentals?',
+    aka: ['rental discount', 'book ahead', 'save on rentals', 'pass holder rental', 'My Epic Gear', '20% off'],
+    answer:
+      'The public rentals page offers two: booking online in advance saves up to 20%, and Epic Pass holders get 20% off rentals with Epic Mountain Rewards. Rentals come in Sport, Performance and Demo packages and can be picked up at any of the seven stores.',
+    escalation: 'Whether the two discounts combine isn’t stated on the page. Ask a lead.',
+    departmentIds: RENTALS,
+    sourceIds: ['src-pub-day-rentals'],
+    links: [
+      { type: 'workflow', id: 'wf-ski-intake', nodeId: 'has-res' },
+      { type: 'answer', id: 'ans-pass-holder' },
+    ],
+  },
+
+  /* ---------------- Service & boot fit ---------------- */
+  {
+    ...pubAnswerBase,
+    id: 'ans-tune-prices',
+    type: 'answer',
+    title: 'How much is a tune or wax?',
+    aka: ['tune price', 'wax price', 'edge', 'stone grind', 'base repair', 'turnaround', 'how long'],
+    answer:
+      'As published: Performance Tune (stone grind, edges sharpened and polished, machine wax) $59; Professional Tune (adds base repair) $79; Hand Wax $23; Edge & Machine Wax $35; Edge & Hand Wax $45. The shop aims to turn work around in no more than 3 days.',
+    rules: ['Repairs are assessed and quoted by a tech, with a free estimate.'],
+    exceptions: ['Epic Pass holders get 50% off one Edge & Wax and one free machine wax per year.'],
+    nextSteps: ['If the customer isn’t sure what they need, have a tech look at the gear and recommend a service.'],
+    escalation: CONFIRM,
+    departmentIds: ['dept-service', ...RENTALS],
+    sourceIds: ['src-pub-tunes'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-tune', nodeId: 'start' },
+      { type: 'workflow', id: 'wf-jrt-repair', nodeId: 'start' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-boot-fit',
+    type: 'answer',
+    title: 'What boot fitting packages are there?',
+    aka: ['boot fit', 'bootfitting', 'footbed', 'insole', 'Sidas', 'foot scan', 'punch', 'heat mold'],
+    answer:
+      'Basic is included: assessment, a 2D foot scan, sizing, width and a liner heat mold. Performance Fit ($85) adds a drop-in footbed and unlimited boot adjustments; Premium Fit ($210) has a custom footbed and unlimited adjustments. Only Performance and Premium include the Performance Guarantee.',
+    rules: ['With Basic, extra bootwork is charged at the shop rate of $90 an hour.', 'The foot scan and its emailed report are free, with or without a purchase.'],
+    escalation: CONFIRM,
+    departmentIds: ['dept-service', ...RENTALS],
+    sourceIds: ['src-pub-boot-fit'],
+    links: [
+      { type: 'workflow', id: 'wf-ski-boot-fit', nodeId: 'start' },
+      { type: 'answer', id: 'ans-performance-guarantee' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-performance-guarantee',
+    type: 'answer',
+    title: 'The customer isn’t happy with their new skis, board or boots. What does the guarantee cover?',
+    aka: ['guarantee', 'performance guarantee', 'return', 'exchange', 'not happy', 'doesn’t fit', 'refund'],
+    answer:
+      'Under the Performance Guarantee, if the fit isn’t right they can bring the gear back within 3 uses and within a year of purchase. Staff dial in the fit, or exchange it at no extra cost; if the replacement costs more, they may owe the difference.',
+    rules: ['For boots, the guarantee applies only with the Performance Fit or Premium Fit package.'],
+    escalation: 'How exchanges and price differences are processed hasn’t been captured. Ask a lead.',
+    departmentIds: ['dept-service'],
+    sourceIds: ['src-pub-guarantee'],
+    links: [
+      { type: 'answer', id: 'ans-boot-fit' },
+    ],
+  },
+
+  /* ---------------- Across departments ---------------- */
+  {
+    ...pubAnswerBase,
+    id: 'ans-pass-holder',
+    type: 'answer',
+    title: 'The customer has an Epic Pass. What do they get, and what’s excluded?',
+    aka: ['epic pass', 'pass holder', 'passholder discount', 'Epic Mountain Rewards', 'proof of pass', 'exclusions'],
+    answer:
+      'Pass holder benefits need a current 2026/27 Epic Pass, shown as the physical pass or the purchase confirmation email at the time of purchase. Published benefits include 20% off rentals and, for tunes, 50% off one Edge & Wax plus one free machine wax a year.',
+    rules: ['No valid proof of purchase may mean no pass holder benefit.'],
+    exclusions: [
+      'Ski & snowboard clearance',
+      'Test and demo equipment',
+      'Junior Trade ski & snowboard packages',
+      'Oakley META and Insta360 products',
+      'All bicycles',
+      'Season rentals (Epic Mountain Rewards don’t apply)',
+    ],
+    escalation: 'Store promotions change through the season. Check with a lead for what’s running today.',
+    departmentIds: ['dept-service', ...RENTALS, 'dept-jr-trades'],
+    sourceIds: ['src-pub-pass-holder', 'src-pub-day-rentals', 'src-pub-tunes', 'src-pub-season-rentals'],
+    links: [
+      { type: 'answer', id: 'ans-day-rental-discounts' },
+      { type: 'answer', id: 'ans-tune-prices' },
+    ],
+  },
+  {
+    ...pubAnswerBase,
+    id: 'ans-store-locations',
+    type: 'answer',
+    title: 'Where are the other stores?',
+    aka: ['locations', 'address', 'other store', 'nearest store', 'Front Range', 'Frisco', 'Boulder', 'Aurora', 'Littleton', 'Westminster', 'Park Meadows', 'Colorado Springs'],
+    answer:
+      'Seven stores: Aurora (2650 S Havana St), Boulder (2525 Arapahoe Ave), Colorado Springs (2454 Montebello Square Dr), Frisco (223 Lusher Ct), Littleton (8100 W Crestline Ave, with year-round clearance), Park Meadows (8691 Park Meadows Center Dr, Lone Tree) and Westminster (9170 Wadsworth Pkwy).',
+    escalation: 'Store hours and phone numbers are on each store’s public page. How staff check stock at another store hasn’t been captured.',
+    departmentIds: ['dept-jr-trades', ...RENTALS, 'dept-service'],
+    sourceIds: ['src-pub-locations'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-out-of-stock', nodeId: 'other' },
+      { type: 'answer', id: 'ans-jrt-out-of-stock' },
+    ],
+  },
+]
+
+/* The public program page adds detail to two v3 answers. Replaced only if
+   nobody has edited them (the normal seed-update rule). */
+const tradeIn = answers.find((a) => a.id === 'ans-jrt-trade-in')!
+Object.assign(tradeIn, {
+  updatedAt: T4,
+  sourceIds: ['src-jrt-website', 'src-pub-jrt-program'],
+  answer:
+    'The public program pages describe trade-in credit of 50% of the original purchase price toward a bigger size, for equipment bought new or used, even when it’s kept for more than one year. There’s no return deadline: the family owns it as long as it fits, and it can be passed down to siblings.',
+  rules: ['Quote only what the public program page states.', 'Bike Junior Trade is different: up to 50% back, based on a mechanic’s assessment.'],
+  escalation: 'The Toolkit’s trade-in tiers don’t match the public page yet (see Review). Verify eligibility, condition requirements and current terms with a lead before presenting them as confirmed policy.',
+  links: [
+    { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'tradein' },
+    { type: 'answer', id: 'ans-jrt-package' },
+  ],
+})
+const newPrice = answers.find((a) => a.id === 'ans-jrt-new-price')!
+Object.assign(newPrice, {
+  updatedAt: T4,
+  sourceIds: ['src-jrt-field-notes', 'src-pub-jrt-program'],
+  rules: [
+    'Treat these figures as estimates from the floor, not published prices.',
+    'The public page lists used packages from $164.99 and new ski packages from $279.99 — see “What comes in a Junior Trade package”.',
+  ],
+  links: [...newPrice.links, { type: 'answer', id: 'ans-jrt-package' }],
+})
+
+const publicNotes: Note[] = [
+  {
+    ...q(
+      'q-toolkit-policy-public',
+      'The Toolkit’s trade-in tiers don’t match the public page',
+      'The Toolkit credits 50% in Years 1–2 and 40% in Year 3, and only for equipment bought new from us; used purchases are left unresolved. The public Junior Trade page (read 28 Nov 2026) says 50% of the original purchase price for equipment bought new or used, “even if you keep it for more than one year”. Confirm the current terms with a lead, then update Toolkit → Trade-in policy.',
+      [
+        { type: 'answer', id: 'ans-jrt-trade-in' },
+        { type: 'source', id: 'src-pub-jrt-program' },
+      ],
+    ),
+    createdAt: T4,
+    updatedAt: T4,
+  },
+]
+
+const publicGlossary: GlossaryEntry[] = [
+  {
+    ...g('gl-performance-guarantee', 'Performance Guarantee', 'process', 'The store’s published promise on skis, snowboards and boots: bring them back within 3 uses and a year of purchase to have the fit dialled in or to exchange them. Boots qualify only with the Performance or Premium Fit package.', {
+      departmentIds: ['dept-service'],
+    }),
+    status: 'unverified',
+    illustrative: false,
+    sourceIds: ['src-pub-guarantee'],
+    createdAt: T4,
+    updatedAt: T4,
+  },
+  {
+    ...g('gl-epic-mountain-rewards', 'Epic Mountain Rewards', 'general', 'The Epic Pass holder benefits used at the stores, such as 20% off rentals and tune discounts. They don’t apply to season rentals.', {
+      aka: ['EMR', 'pass holder benefits'],
+      departmentIds: ['dept-ski', 'dept-snowboard', 'dept-service'],
+    }),
+    status: 'unverified',
+    illustrative: false,
+    sourceIds: ['src-pub-pass-holder', 'src-pub-day-rentals'],
+    createdAt: T4,
+    updatedAt: T4,
+  },
+  {
+    ...g('gl-season-rental', 'Season rental', 'process', 'Ski or snowboard equipment rented for the whole winter (Sport or Demo package), picked up at a store and returned there by the end of the season.', {
+      aka: ['seasonal rental', 'season lease'],
+      departmentIds: ['dept-ski', 'dept-snowboard'],
+    }),
+    status: 'unverified',
+    illustrative: false,
+    sourceIds: ['src-pub-season-rentals'],
+    createdAt: T4,
+    updatedAt: T4,
+  },
+]
+
+export const SEED_VERSION = 4
 
 export const SEED_UPDATES: Record<number, { note: string; ids: string[] }> = {
   2: {
@@ -1382,6 +1774,32 @@ export const SEED_UPDATES: Record<number, { note: string; ids: string[] }> = {
     note: 'Answers: first standardized question-and-answer records',
     ids: answers.map((a) => a.id),
   },
+  4: {
+    note: 'Public Epic Mountain Gear pages: programs, rentals, service, pass holder benefits, stores',
+    ids: [
+      ...publicSources.map((x) => x.id),
+      service.id,
+      ...publicAnswers.map((a) => a.id),
+      tradeIn.id,
+      newPrice.id,
+      ...publicNotes.map((x) => x.id),
+      ...publicGlossary.map((x) => x.id),
+    ],
+  },
 }
 
-export const seedEntities: Entity[] = [...sources, ...systems, ...equipment, ...workflows, ...departments, ...glossary, ...notes, ...answers]
+export const seedEntities: Entity[] = [
+  ...sources,
+  ...publicSources,
+  ...systems,
+  ...equipment,
+  ...workflows,
+  ...departments,
+  service,
+  ...glossary,
+  ...publicGlossary,
+  ...notes,
+  ...publicNotes,
+  ...answers,
+  ...publicAnswers,
+]

@@ -260,7 +260,7 @@ Why passkeys rather than *Sign in with Google*: Google needs an OAuth client tha
 | Visual audit | PIXELCRAFT did not run: its sandbox cannot reach a local server and the static build has no API. Visual review was by screenshots. |
 | Older screens | Explore-side pages (departments in depth, workflows, systems, glossary, Review, Search results) keep their pre-2.0 density and the `OBS`/`UNV` status abbreviations; only the new screens use plain-word trust. |
 | Workflow header | Inside a workflow there is Back and Home but no Search button (space at 320 px); Search is one tap from Home. |
-| Content | Six answers only; ski/snowboard answers are illustrative; nothing is Verified. Retail, Service and Passholder benefits do not exist yet (Phase 4). |
+| Content | 19 answers. Seed v4 (28 Nov 2026) adds 13 restated from the public epicmountaingear.com pages (Junior Trade packages, sizes, exchanges and appointments; season and day rentals; tunes; boot fit; Performance Guarantee; pass holder benefits and exclusions; store addresses), each linked to its page as an unauthorized source, plus a **Service & Boot Fit** department. Nothing is Verified. Retail and bikes do not exist yet (Phase 4). |
 | Guided paths | No *it depends* branching on answers and no *Promote to answer* from Review yet (Phase 3). Answers without a department are reachable only through Search and *All questions*. |
 | Happening Now | Not on Home until programs exist (Phase 2). |
 | Repository | The GitHub repository is public, and `shared/seed.ts` holds all starter content. Never put real or non-public content in seed files while it is; making it private is the owner's decision. |
@@ -285,6 +285,8 @@ Where it plugs in:
 | Season prep | `src/pages/Review.tsx` |
 
 Decisions to settle before Phase 2 begins:
+
+*Public sources are now in the atlas (seed v4, `src-pub-*`), so decision 1 can start from them. Review also holds an open conflict: the Toolkit's trade-in tiers (50% / 40%, new-from-us only) vs the public page (50%, new or used, even after more than a year).*
 
 1. Which programs to model first, and from which **public** sources (only claims a linked official public page explicitly supports may be Verified).
 2. Default review lead time (proposed 30 days) and the *upcoming* window (proposed 14 days).
