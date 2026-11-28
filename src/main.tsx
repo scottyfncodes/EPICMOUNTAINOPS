@@ -14,6 +14,10 @@ import { WorkflowsIndex } from './pages/Workflows'
 import { PolicyPage } from './toolkit/Policy'
 import { ProductsPage } from './toolkit/Products'
 import { QuoteBuilder } from './toolkit/QuoteBuilder'
+import { BindingPage, BindingsPage } from './toolkit/screening/Bindings'
+import { BootsPage } from './toolkit/screening/Boots'
+import { RejectsPage } from './toolkit/screening/Rejects'
+import { ScreenPage } from './toolkit/screening/Screen'
 import './styles/app.css'
 import './styles/explorer.css'
 import './styles/capture.css'
@@ -22,6 +26,7 @@ import './styles/atlas.css'
 import './styles/stages.css'
 import './styles/guide.css'
 import './styles/toolkit.css'
+import './styles/screening.css'
 
 // Heavier, less-visited screens load on demand.
 const WorkflowExplorer = lazy(() => import('./explorer/Explorer').then((m) => ({ default: m.WorkflowExplorer })))
@@ -95,6 +100,11 @@ const router = createBrowserRouter([
       { path: '/toolkit', element: <QuoteBuilder /> },
       { path: '/toolkit/products', element: <ProductsPage /> },
       { path: '/toolkit/policy', element: <PolicyPage /> },
+      { path: '/toolkit/screen', element: <ScreenPage /> },
+      { path: '/toolkit/bindings', element: <BindingsPage /> },
+      { path: '/toolkit/bindings/:id', element: <BindingPage /> },
+      { path: '/toolkit/rejects', element: <RejectsPage /> },
+      { path: '/toolkit/boots', element: <BootsPage /> },
       { path: '*', element: <NotFound /> },
     ],
   },

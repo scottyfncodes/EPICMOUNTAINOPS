@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChoiceList } from '../components/Choices'
 import { Icon } from '../components/Icon'
+import { ToolStrip } from './screening/parts'
 import { lineFlags, localToday, money, packageTotals, tradeCredit, tradeLabel, type QuoteLine, type TradeIn } from '../../shared/toolkit'
 import { useStore } from '../lib/store'
 import { useToolkit } from '../lib/toolkit'
@@ -40,6 +41,7 @@ export function QuoteBuilder() {
 
   return (
     <div className="page page--narrow tk">
+      <ToolStrip />
       <header className="tk-head">
         <div>
           <p className="kicker">JR Trades toolkit</p>

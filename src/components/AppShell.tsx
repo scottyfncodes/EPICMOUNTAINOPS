@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { CaptureProvider, useCapture } from '../lib/capture'
 import { passkeysSupported } from '../lib/api'
 import { useStore } from '../lib/store'
+import { ScreeningProvider } from '../lib/screening'
 import { ToolkitProvider } from '../lib/toolkit'
 import { CaptureSheet } from './Capture'
 import { GlossaryPeekProvider } from './GlossaryPeek'
@@ -23,6 +24,7 @@ export function parentOf(path: string): string {
   if (/^\/glossary\/./.test(path)) return '/glossary'
   if (/^\/review\/./.test(path)) return '/review'
   if (/^\/add\/./.test(path)) return '/add'
+  if (/^\/toolkit\/bindings\/./.test(path)) return '/toolkit/bindings'
   if (/^\/toolkit\/./.test(path)) return '/toolkit'
   if (/^\/(answers|departments|workflows|systems|equipment|glossary|review|add)$/.test(path)) return '/explore'
   return '/'
@@ -53,7 +55,9 @@ export function AppShell() {
     <CaptureProvider>
       <GlossaryPeekProvider>
         <ToolkitProvider>
-          <Shell />
+          <ScreeningProvider>
+            <Shell />
+          </ScreeningProvider>
         </ToolkitProvider>
       </GlossaryPeekProvider>
     </CaptureProvider>

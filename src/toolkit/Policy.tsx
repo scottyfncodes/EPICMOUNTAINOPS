@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DEFAULT_POLICY, type PolicyTier } from '../../shared/toolkit'
 import { Icon } from '../components/Icon'
+import { ToolStrip } from './screening/parts'
 import { api } from '../lib/api'
 import { useStore } from '../lib/store'
 import { useToolkit } from '../lib/toolkit'
@@ -48,6 +49,7 @@ export function PolicyPage() {
 
   return (
     <div className="page page--narrow tk">
+      <ToolStrip />
       <header className="tk-head">
         <div>
           <p className="kicker">JR Trades toolkit</p>
