@@ -73,7 +73,7 @@ const OWNER_USER_ID = new TextEncoder().encode('emo-owner')
 
 export async function registrationOptions(req: Req) {
   const { rpID } = relyingParty(req)
-  const existing = await listPasskeys()
+  const existing = await listPasskeys(true)
   return generateRegistrationOptions({
     rpName: 'Epic Mountain Ops',
     rpID,
@@ -99,7 +99,7 @@ export async function completeRegistration(req: Req, response: RegistrationRespo
     name: name.slice(0, 60) || 'Passkey',
     createdAt: new Date().toISOString(),
   }
-  const list = (await listPasskeys()).filter((k) => k.id !== key.id)
+  const list = (await listPasskeys(true)).filter((k) => k.id !== key.id)
   if (list.length >= 20) throw new HttpError(400, 'Too many passkeys — remove one first.')
   await savePasskeys([...list, key])
   return key
@@ -113,7 +113,7 @@ export async function authenticationOptions(req: Req) {
 
 export async function completeAuthentication(req: Req, response: AuthenticationResponseJSON, challenge: string): Promise<StoredPasskey> {
   const { rpID, origin } = relyingParty(req)
-  const list = await listPasskeys()
+  const list = await listPasskeys(true)
   const key = list.find((k) => k.id === response?.id)
   if (!key) throw new HttpError(401, 'That passkey isn’t registered for this app.')
   const v = await verifyAuthenticationResponse({

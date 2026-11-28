@@ -271,8 +271,10 @@ export async function ownerSession(req: Req): Promise<OwnerSession | null> {
   const s = await readToken_<OwnerSession & { v: number }>(raw)
   if (!s || s.v !== 1 || typeof s.cid !== 'string' || typeof s.iat !== 'number') return null
   if (Date.now() / 1000 - s.iat > OWNER_MAX_AGE) return null
-  const keys = await listPasskeys()
-  return keys.some((k) => k.id === s.cid) ? { cid: s.cid, iat: s.iat } : null
+  // The cache may predate a passkey added on another server instance: only trust it when it says yes.
+  let known = (await listPasskeys()).some((k) => k.id === s.cid)
+  if (!known) known = (await listPasskeys(true)).some((k) => k.id === s.cid)
+  return known ? { cid: s.cid, iat: s.iat } : null
 }
 
 export async function ownerCookieHeader(cid: string | null): Promise<string> {
@@ -282,12 +284,15 @@ export async function ownerCookieHeader(cid: string | null): Promise<string> {
   return `${OWNER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${OWNER_MAX_AGE}${secure}`
 }
 
-/* Passkeys are kept in app_meta (no schema change). A short cache keeps
-   session checks off the database on every request. */
+/* Passkeys are kept in app_meta (no schema change). A short per-instance
+   cache keeps session checks off the database on every request. Each
+   serverless function has its own cache, so a miss is always re-checked
+   against the database; a removed passkey stops working everywhere within
+   30 seconds. */
 let passkeyCache: { at: number; list: StoredPasskey[] } | null = null
 
-export async function listPasskeys(): Promise<StoredPasskey[]> {
-  if (passkeyCache && Date.now() - passkeyCache.at < 30_000) return passkeyCache.list
+export async function listPasskeys(fresh = false): Promise<StoredPasskey[]> {
+  if (!fresh && passkeyCache && Date.now() - passkeyCache.at < 30_000) return passkeyCache.list
   const list = ((await metaGet<StoredPasskey[]>('passkeys')) || []).filter((k) => k && typeof k.id === 'string')
   passkeyCache = { at: Date.now(), list }
   return list
@@ -300,7 +305,7 @@ export async function savePasskeys(list: StoredPasskey[]): Promise<void> {
 
 export async function hasPasskeys(): Promise<boolean> {
   try {
-    return (await listPasskeys()).length > 0
+    return (await listPasskeys()).length > 0 || (await listPasskeys(true)).length > 0
   } catch {
     return false
   }

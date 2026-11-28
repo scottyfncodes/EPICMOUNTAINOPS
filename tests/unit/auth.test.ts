@@ -285,3 +285,16 @@ describe('owner sessions (passkey sign-in)', () => {
     await expect(requireEditor(req({ cookie: cookieFor('read'), app: true }))).rejects.toThrow(/Sign in/)
   })
 })
+
+describe('serverless instances with stale caches', () => {
+  it('a session opened on another instance is accepted at once (cache miss re-checks the database)', async () => {
+    process.env.OPS_PRIVATE = '1'
+    await savePasskeys([]) // this instance has cached “no passkeys”
+    const cookie = (await ownerCookieHeader('cred-new')).split(';')[0]
+    // Another instance registers the passkey directly in the database.
+    await (globalThis as any).__opsDevSql.query(`UPDATE app_meta SET value = $1::jsonb WHERE key = 'passkeys'`, [
+      JSON.stringify([{ id: 'cred-new', publicKey: 'x', counter: 0, name: 'n', createdAt: new Date().toISOString() }]),
+    ])
+    expect(await ownerSession(req({ cookie }))).toMatchObject({ cid: 'cred-new' })
+  })
+})

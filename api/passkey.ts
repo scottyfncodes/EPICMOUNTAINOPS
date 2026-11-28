@@ -70,7 +70,7 @@ export default handler({
         return send(res, 200, { ok: true }, { 'Set-Cookie': [clearChallengeCookie(), await ownerCookieHeader(key.id)] })
       }
       case 'login-options': {
-        if (!(await listPasskeys()).length) throw new HttpError(409, 'Sign-in isn’t set up yet. Open your setup link on this device.')
+        if (!(await listPasskeys(true)).length) throw new HttpError(409, 'Sign-in isn’t set up yet. Open your setup link on this device.')
         const options = await authenticationOptions(req)
         return send(res, 200, { options }, { 'Set-Cookie': await challengeCookie(options.challenge, 'login') })
       }
@@ -93,7 +93,7 @@ export default handler({
     await requireEditor(req)
     const id = query(req, 'id')
     if (!id) throw new HttpError(400, 'Missing id')
-    const list = await listPasskeys()
+    const list = await listPasskeys(true)
     if (!list.some((k) => k.id === id)) throw new HttpError(404, 'Passkey not found.')
     await savePasskeys(list.filter((k) => k.id !== id))
     send(res, 200, { ok: true })
