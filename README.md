@@ -6,6 +6,10 @@ An interactive operations atlas for mountain retail and rental operations — de
 
 > All starter content is **illustrative** and marked as such. Nothing in the seed data is an official procedure, and no proprietary software names or capabilities are asserted. Safety-critical work (binding adjustment, release checks) is deliberately represented as *unknown* steps to be captured from authorized training only.
 
+## Project status
+
+EMO 2.0 is underway. **Phase 0** (privacy and access) and **Phase 1** (calm home, standard answers, persistent navigation) are shipped; Phase 1 is accepted pending the owner's production walkthrough. **Phase 2** (programs and seasons) has not started. Plan, status, known limitations and the Phase 2 starting point: [`docs/proposals/emo-2.0-basecamp.md`](docs/proposals/emo-2.0-basecamp.md) §10.
+
 ## What's inside
 
 | Destination | What it does |
