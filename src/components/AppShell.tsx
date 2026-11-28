@@ -117,9 +117,9 @@ function Shell() {
                 </Link>
                 <button
                   className="iconbtn iconbtn--lg is-active"
-                  onClick={() => {
+                  onClick={async () => {
                     if (!confirm('Sign out on this device?')) return
-                    lock()
+                    await lock()
                     navigate('/', { replace: true })
                   }}
                   aria-label="Signed in — tap to sign out"

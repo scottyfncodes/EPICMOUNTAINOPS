@@ -165,7 +165,7 @@ interface StoreValue {
   canEdit: boolean
   unlock(key: string, remember: boolean): Promise<boolean>
   /** Sign out on this device: ends every session and removes the offline copy. */
-  lock(): void
+  lock(): Promise<void>
   /** Signed in with the owner's passkey (not a typed key). */
   owner: boolean
   /** Whether this site has a passkey set up yet (known once the sign-in screen asks). */
@@ -430,11 +430,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     atlas,
     canEdit,
     unlock,
-    lock: () => {
+    lock: async () => {
       setKey(null)
       setCanEdit(false)
       setOwner(false)
-      api.lockSession().catch(() => {})
+      // Wait for the server to drop the session cookies, so nothing after this can still be signed in.
+      await api.lockSession().catch(() => {})
       if (isPrivate) {
         // A private atlas must not stay readable on a locked device.
         clearDeviceCopy()

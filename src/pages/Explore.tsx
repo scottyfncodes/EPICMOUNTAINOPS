@@ -62,9 +62,9 @@ export function Explore() {
           {canEdit ? (
             <button
               className="btn btn--ghost"
-              onClick={() => {
+              onClick={async () => {
                 if (!confirm('Sign out on this device?')) return
-                lock()
+                await lock()
                 navigate('/', { replace: true })
               }}
             >
@@ -127,7 +127,7 @@ function Passkeys() {
                   if (!confirm(k.current ? 'Remove this device’s passkey? You’ll be signed out here.' : `Remove “${k.name}”? It will no longer sign in.`)) return
                   await api.removePasskey(k.id)
                   if (k.current) {
-                    lock()
+                    await lock()
                     navigate('/', { replace: true })
                   }
                   else reload()
