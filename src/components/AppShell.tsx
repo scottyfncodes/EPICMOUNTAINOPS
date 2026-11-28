@@ -235,7 +235,7 @@ function LockedScreen() {
       <Icon name="lock" size={28} />
       <h1>This atlas is private</h1>
       {passkeysReady === false ? (
-        <p>Sign-in isn’t set up on this site yet. Open your one-time setup link on this device.</p>
+        <p>Sign-in isn’t set up yet. Paste your setup code — or the whole setup link — to create your passkey here.</p>
       ) : supported ? (
         <p>Sign in with your passkey — Face ID, Touch ID or your device’s PIN.</p>
       ) : (
@@ -246,6 +246,7 @@ function LockedScreen() {
           <Icon name="key" size={18} /> {busy ? 'Waiting for your device…' : 'Sign in'}
         </button>
       )}
+      {passkeysReady === false && supported && <SetupCodeForm />}
       {err && (
         <p className="error-text" role="alert">
           {err}
@@ -256,6 +257,48 @@ function LockedScreen() {
       </button>
       <Unofficial className="disclaimer--locked" />
     </div>
+  )
+}
+
+/**
+ * Setup without opening the link: a Home Screen app can't receive links, and
+ * some apps drop the part after “#”. Pasting the code (or the link) works anywhere.
+ */
+function SetupCodeForm() {
+  const { enroll } = useStore()
+  const [code, setCode] = useState('')
+  const { busy, err, run } = usePasskeyAction(() => enroll(code))
+  return (
+    <form
+      className="setupcode"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (code.trim()) run()
+      }}
+    >
+      <label className="fi__label" htmlFor="setup-code">
+        Setup code
+      </label>
+      <input
+        id="setup-code"
+        className="input"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        placeholder="Paste the code or link"
+        autoComplete="one-time-code"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+      <button className="btn btn--primary signin__go" disabled={busy || !code.trim()}>
+        <Icon name="key" size={18} /> {busy ? 'Waiting for your device…' : 'Set up sign-in'}
+      </button>
+      {err && (
+        <p className="error-text" role="alert">
+          {err}
+        </p>
+      )}
+    </form>
   )
 }
 

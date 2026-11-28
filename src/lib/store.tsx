@@ -173,7 +173,8 @@ interface StoreValue {
   /** A one-time setup link token from the URL, while it hasn't been used. */
   enrollToken: string | null
   signIn(): Promise<void>
-  enroll(): Promise<void>
+  /** Set up sign-in from the setup link, or from a pasted setup code (or whole link). */
+  enroll(code?: string): Promise<void>
   save<T extends Entity>(entity: T, opts?: { note?: string; action?: 'restore'; quiet?: boolean }): Promise<T>
   remove(id: string): Promise<void>
   addImage(meta: ImageMeta): void
@@ -410,8 +411,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toast('Signed in')
   }, [load, toast])
 
-  const enroll = useCallback(async () => {
-    await passkeyRegister(enrollToken || undefined)
+  const enroll = useCallback(async (code?: string) => {
+    const pasted = code ? (/enroll=([A-Za-z0-9_-]{16,200})/.exec(code)?.[1] ?? code.trim()) : undefined
+    await passkeyRegister(pasted || enrollToken || undefined)
     setEnrollToken(null)
     setTrusted(true)
     await load()

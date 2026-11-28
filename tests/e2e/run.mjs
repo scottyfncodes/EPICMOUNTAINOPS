@@ -952,6 +952,20 @@ async function passkeySuite(browser) {
     await page.locator('h1', { hasText: 'This atlas is private' }).waitFor()
     const stale = await fetch(base + '/api/content', { headers: { cookie: `ops_owner=${owner.value}` } })
     ok('a removed passkey’s sessions stop working', stale.status === 401)
+
+    // Setup without opening the link (a Home Screen app can't receive links): paste the code or the link.
+    await page.goto(base + '/', { waitUntil: 'networkidle' })
+    await page.locator('#setup-code').waitFor()
+    ok('not set up: the sign-in screen offers a setup-code field', await page.locator('#setup-code').isVisible())
+    const fresh = await (await fetch(base + '/api/passkey', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ops-client': '1', 'x-ops-key': KEY }, body: '{"action":"setup-link"}' })).json()
+    await page.locator('#setup-code').fill('nope-not-a-real-code-123')
+    await page.locator('.setupcode button').tap()
+    await page.locator('.setupcode .error-text').waitFor()
+    ok('a wrong code is refused with a readable message', (await page.locator('.setupcode .error-text').innerText()).includes('expired or was already used'))
+    await page.locator('#setup-code').fill(`${base}/#enroll=${fresh.token}`)
+    await page.locator('.setupcode button').tap()
+    await page.locator('.ask__title').waitFor({ timeout: 10000 })
+    ok('pasting the whole setup link creates the passkey and opens Home', await page.locator('button[aria-label="Signed in — tap to sign out"]').isVisible())
     ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
   } finally {
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId }).catch(() => {})
