@@ -559,7 +559,8 @@ async function guideSuite(browser, base) {
   current = 'Reference guide (home, answers, navigation)'
   console.log('\n' + current)
   const all = await content(base)
-  const answers = all.filter((e) => e.type === 'answer')
+  // Content answers only: earlier runs against a shared preview database may have left test answers.
+  const answers = all.filter((e) => e.type === 'answer' && !e.title.startsWith('E2E '))
   const depts = all.filter((e) => e.type === 'department')
   const { ctx, page, errors } = await newPage(browser, 'iPhone 13', base)
   const vh = page.viewportSize().height
@@ -671,7 +672,7 @@ async function guideSuite(browser, base) {
   await ed.page.locator('.answer__q').waitFor({ timeout: 5000 }).catch(() => {})
   ok('a new answer can be created from Add', /\/answers\/ans-/.test(ed.page.url()) && (await ed.page.locator('.answer__q').innerText()).includes(RUN_TAG), ed.page.url())
   const created = (await content(base)).find((e) => e.type === 'answer' && e.title.includes(RUN_TAG))
-  if (created && !REMOTE) await api(base, `/api/entities?id=${created.id}`, { method: 'DELETE', headers: { 'x-ops-key': KEY } })
+  if (created) await api(base, `/api/entities?id=${created.id}`, { method: 'DELETE', headers: { 'x-ops-key': KEY } })
   ok('no console errors (editor)', ed.errors.length === 0, ed.errors.slice(0, 3).join(' | '))
   await ed.ctx.close()
 }
