@@ -9,7 +9,7 @@ export function NotFound({ what = 'page' }: { what?: string }) {
       <p>That {what} doesn’t exist — it may have been deleted or renamed.</p>
       <div className="row gap-s">
         <Link className="btn btn--primary" to="/">
-          Command Center
+          Home
         </Link>
         <Link className="btn btn--ghost" to="/search">
           Search

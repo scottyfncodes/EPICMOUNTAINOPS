@@ -193,7 +193,7 @@ async function apiSuite(base) {
   ok('non-image uploads refused', [400, 415].includes((await api(base, '/api/images', jsonPost({ dataUrl: 'data:text/html;base64,PGgxPg==' }))).status))
 }
 
-const ROUTES = ['/', '/departments', '/departments/dept-ski', '/workflows', '/workflows/wf-ski-intake', '/workflows/wf-ski-intake?node=info', '/workflows/wf-ski-intake?view=guide', '/systems', '/systems/sys-reservations', '/equipment', '/glossary', '/glossary/gl-din', '/review', '/review/gaps', '/review/integrity', '/search?q=boot', '/add', '/departments/dept-jr-trades', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/workflows/wf-jrt-out-of-stock', '/review/sources', '/glossary/gl-astm']
+const ROUTES = ['/', '/answers', '/answers/ans-jrt-out-of-stock', '/answers/ans-ski-where-to-start', '/explore', '/search?q=trade', '/?q=out%20of%20stock', '/departments', '/departments/dept-ski', '/workflows', '/workflows/wf-ski-intake', '/workflows/wf-ski-intake?node=info', '/workflows/wf-ski-intake?view=guide', '/systems', '/systems/sys-reservations', '/equipment', '/glossary', '/glossary/gl-din', '/review', '/review/gaps', '/review/integrity', '/search?q=boot', '/add', '/departments/dept-jr-trades', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/workflows/wf-jrt-out-of-stock', '/review/sources', '/glossary/gl-astm']
 
 async function layoutSuite(browser, base) {
   current = 'iPhone layouts'
@@ -295,22 +295,13 @@ async function learningSuite(browser, base) {
   const wfs = all.filter((e) => e.type === 'workflow')
   const { ctx, page, errors } = await newPage(browser, 'iPhone 14 Pro', base)
 
-  // route map on the home screen mirrors the hand-off data
-  await page.goto(base + '/', { waitUntil: 'networkidle' })
+  // route map (now under Explore) mirrors the hand-off data
+  await page.goto(base + '/explore', { waitUntil: 'networkidle' })
   ok('route map shows every workflow once', (await page.locator('.routemap .station').count()) === wfs.length, `${wfs.length} workflows`)
   const handoffs = wfs.flatMap((w) => w.nodes.filter((n) => n.kind === 'link' && n.linkWorkflowId).map((n) => [w, wfs.find((x) => x.id === n.linkWorkflowId)]))
   const crossing = handoffs.filter(([a, b]) => b && a.departmentIds[0] !== b.departmentIds[0]).length
   ok('route map interchanges match cross-department hand-offs', (await page.locator('.routemap .xfer--out').count()) === crossing, String(crossing))
   ok('route map breaks where no hand-off exists', (await page.locator('.routemap .route__gap').count()) >= 1)
-  ok('route map fits in the first screen', (await page.locator('.routemap').boundingBox()).y < page.viewportSize().height)
-
-  // resume where you left off
-  await page.goto(base + '/workflows/wf-ski-boot-fit?node=bsl', { waitUntil: 'networkidle' })
-  await page.waitForTimeout(500)
-  await page.goto(base + '/', { waitUntil: 'networkidle' })
-  const resume = page.locator('.resume')
-  ok('home offers to resume the exact step', (await resume.getAttribute('href')) === '/workflows/wf-ski-boot-fit?node=bsl')
-  ok('resume card is above the fold', (await resume.boundingBox()).y + 40 < page.viewportSize().height)
 
   // department hub: each workflow once on the line, topics as an index
   await page.goto(base + '/departments/dept-ski', { waitUntil: 'networkidle' })
@@ -363,8 +354,8 @@ async function editingSuite(browser, base) {
   current = 'Editing on iPhone'
   console.log('\n' + current)
   const { ctx, page, errors } = await newPage(browser, 'iPhone 14 Pro', base)
-  await page.goto(base + '/', { waitUntil: 'networkidle' })
-  await page.locator('button[aria-label="Unlock editing"]').tap()
+  await page.goto(base + '/explore', { waitUntil: 'networkidle' })
+  await page.locator('button', { hasText: 'Unlock editing' }).tap()
   await page.locator('#edit-key').fill('wrong')
   await page.locator('form .btn--primary.btn--block').tap()
   await page.waitForTimeout(900)
@@ -558,13 +549,134 @@ async function desktopSuite(browser, base) {
   await ctx.close()
 }
 
+async function guideSuite(browser, base) {
+  current = 'Reference guide (home, answers, navigation)'
+  console.log('\n' + current)
+  const all = await content(base)
+  const answers = all.filter((e) => e.type === 'answer')
+  const depts = all.filter((e) => e.type === 'department')
+  const { ctx, page, errors } = await newPage(browser, 'iPhone 13', base)
+  const vh = page.viewportSize().height
+
+  // Home: one question, one search box, departments, a quiet way to learn. No dashboard.
+  await page.goto(base + '/', { waitUntil: 'networkidle' })
+  ok('home asks one question', (await page.locator('h1').innerText()) === 'What do you need?')
+  const box = await page.locator('.searchbar--home input').boundingBox()
+  ok('search box is in the top third of the first screen', box.y + box.height < vh / 3, `y=${Math.round(box.y)}`)
+  ok('search input is ≥ 16px (no iOS zoom)', (await page.locator('.searchbar--home input').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16)
+  ok('no dashboard metrics on home', (await page.locator('.stats, .meter, .routemap, .masthead, .reftile').count()) === 0)
+  ok('every department is one tap from home', (await page.locator('.page--home .pick', { hasText: depts[0].title }).count()) === 1 && (await page.locator('section[aria-labelledby="h-depts"] .pick').count()) === depts.length)
+  ok('explore & learn is offered, below departments', (await page.locator('section[aria-labelledby="h-explore"] .pick').count()) >= 3)
+  const nav = await page.locator('.rail .rail__item').allInnerTexts()
+  ok('persistent nav: Home · Search · Explore', nav.map((t) => t.trim()).join() === 'Home,Search,Explore', nav.join())
+  ok('reader sees no owner tools', (await page.locator('.topbar__actions, button[aria-label="Capture information"]').count()) === 0)
+  const tiny = await page.evaluate(() => [...document.querySelectorAll('.pick, .rail__item, .backbtn, .searchbar--home input')].filter((el) => el.getBoundingClientRect().height < 44).length)
+  ok('every target on home is ≥ 44px tall', tiny === 0, String(tiny))
+
+  // Search on home: answers lead.
+  await page.locator('.searchbar--home input').fill('out of stock')
+  await page.waitForTimeout(300)
+  ok('home search: an answer is the first result', (await page.locator('.results .result').first().getAttribute('href')) === '/answers/ans-jrt-out-of-stock')
+  ok('home search keeps the query in the URL', await page.waitForURL(/\?q=out/, { timeout: 2000 }).then(() => true, () => false))
+  await page.locator('.results .result').first().tap()
+  await page.waitForURL(/\/answers\/ans-jrt-out-of-stock/)
+  ok('one search + one tap reaches the answer', true)
+
+  // The answer screen: question, trust, answer — in that order, answer in the first screen.
+  const a = answers.find((x) => x.id === 'ans-jrt-out-of-stock')
+  await page.locator('.answer__q').waitFor()
+  ok('answer screen titles the question', (await page.locator('.answer__q').innerText()) === a.title)
+  ok('trust stated in words', (await page.locator('.trust').innerText()).includes('Not verified'))
+  const ans = await page.locator('.answer__a').boundingBox()
+  ok('the answer itself is in the first screen', ans.y < vh * 0.75, `y=${Math.round(ans.y)}`)
+  const order = await page.evaluate(() => ['.trust', '.answer__a', '.ablock'].map((q) => document.querySelector(q).getBoundingClientRect().top))
+  ok('answer comes before supporting detail', order[0] < order[1] && order[1] < order[2])
+  ok('unverified answer shows no customer wording', (await page.locator('.saythis').count()) === 0)
+  ok('escalation is always offered', (await page.locator('.ablock--escalate').count()) === 1)
+  ok('no dead end: Search and Home at the foot', (await page.locator('.answer__exit a').count()) === 2)
+  ok('reader sees no Edit on the answer', (await page.locator('button', { hasText: 'Edit' }).count()) === 0)
+
+  // Back returns to where you were; a deep link with no history goes Home.
+  await page.locator('.backbtn').tap()
+  await page.waitForURL(/\/\?q=out/)
+  ok('Back returns to the search you came from', (await page.locator('.searchbar--home input').inputValue()) === 'out of stock')
+  const fresh = await ctx.newPage()
+  await fresh.goto(base + '/answers/ans-jrt-trade-in', { waitUntil: 'networkidle' })
+  await fresh.locator('.backbtn').tap()
+  await fresh.waitForTimeout(400)
+  ok('Back from a shared link goes Home, never out of the app', new URL(fresh.url()).pathname === '/')
+  await fresh.close()
+
+  // Department path: Home → department → question = 2 taps, for every answer.
+  let unreachable = []
+  for (const d of depts) {
+    await page.goto(base + '/departments/' + d.id, { waitUntil: 'networkidle' })
+    const hrefs = await page.locator('.deptqs .pick').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+    for (const x of answers.filter((x) => x.departmentIds.includes(d.id))) if (!hrefs.includes('/answers/' + x.id)) unreachable.push(`${d.id}:${x.id}`)
+  }
+  ok('every answer is 2 taps from home (department → question)', unreachable.length === 0 && answers.every((x) => x.departmentIds.length > 0), unreachable.join(' '))
+  await page.goto(base + '/departments/dept-jr-trades', { waitUntil: 'networkidle' })
+  const qTop = (await page.locator('.deptqs').boundingBox()).y
+  ok('common questions lead the department page', qTop < vh, `y=${Math.round(qTop)}`)
+
+  // Next steps open the exact step in the field guide, which keeps Home in reach.
+  await page.goto(base + '/answers/ans-jrt-out-of-stock', { waitUntil: 'networkidle' })
+  await page.locator('.ablock .pick', { hasText: 'Explain the three options' }).tap()
+  await page.waitForURL(/wf-jrt-out-of-stock\?node=explain&view=guide/)
+  await page.waitForTimeout(600)
+  ok('next step opens that step in the field guide', (await page.locator('#g-explain').count()) === 1)
+  ok('readers get no map editing', (await page.locator('button[aria-label="Edit workflow map"]').count()) === 0)
+  await page.locator('.xbar__home').tap()
+  await page.waitForTimeout(400)
+  ok('Home is one tap from inside a workflow', new URL(page.url()).pathname === '/')
+
+  // Nothing matches: still a way forward.
+  await page.locator('.searchbar--home input').fill('qqqzzz')
+  await page.waitForTimeout(300)
+  ok('no results still offers departments and a lead', (await page.locator('.nohits .pick').count()) === depts.length && (await page.locator('.nohits').innerText()).includes('Ask a lead'))
+
+  // Full search page ranks answers first too.
+  await page.goto(base + '/search?q=trade-in', { waitUntil: 'networkidle' })
+  ok('search page: answer ranks first', (await page.locator('.results .result').first().getAttribute('href')) === '/answers/ans-jrt-trade-in')
+  ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+
+  // Desktop: the same three destinations as a left rail.
+  const dk = await newPage(browser, { width: 1280, height: 800 }, base)
+  await dk.page.goto(base + '/', { waitUntil: 'networkidle' })
+  const xs = await dk.page.locator('.rail .rail__item').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
+  ok('desktop: navigation is a vertical left rail', xs.length === 3 && new Set(xs).size === 1, xs.join())
+  await dk.ctx.close()
+
+  // Editors: owner tools appear, answers are editable and creatable.
+  const ed = await newPage(browser, 'iPhone 13', base)
+  await unlockByStorage(ed.page, base)
+  await ed.page.goto(base + '/answers/ans-ski-where-to-start', { waitUntil: 'networkidle' })
+  await ed.page.waitForTimeout(600)
+  ok('editor sees owner tools in the top bar', (await ed.page.locator('.topbar__actions a[href="/review"]').count()) === 1)
+  ok('editor can edit an answer', (await ed.page.locator('.answer__owner button', { hasText: 'Edit' }).count()) === 1)
+  await ed.page.goto(base + '/add/answer', { waitUntil: 'networkidle' })
+  await ed.page.waitForTimeout(500)
+  const sheet = ed.page.locator('.sheet').last()
+  await sheet.locator('input').first().fill(`${RUN_TAG} where do returns go?`)
+  await sheet.locator('textarea').first().fill('Illustrative test answer.')
+  await sheet.locator('.btn--primary').last().tap()
+  await ed.page.waitForURL(/\/answers\/ans-/, { timeout: 5000 }).catch(() => {})
+  await ed.page.locator('.answer__q').waitFor({ timeout: 5000 }).catch(() => {})
+  ok('a new answer can be created from Add', /\/answers\/ans-/.test(ed.page.url()) && (await ed.page.locator('.answer__q').innerText()).includes(RUN_TAG), ed.page.url())
+  const created = (await content(base)).find((e) => e.type === 'answer' && e.title.includes(RUN_TAG))
+  if (created && !REMOTE) await api(base, `/api/entities?id=${created.id}`, { method: 'DELETE', headers: { 'x-ops-key': KEY } })
+  ok('no console errors (editor)', ed.errors.length === 0, ed.errors.slice(0, 3).join(' | '))
+  await ed.ctx.close()
+}
+
 async function a11ySuite(browser, base) {
   current = 'Accessibility (axe-core)'
   console.log('\n' + current)
   const axe = require('axe-core').source
   // The app's CSP (correctly) blocks injected inline scripts; only this audit context bypasses it.
   const { ctx, page } = await newPage(browser, 'iPhone 14 Pro', base, { bypassCSP: true })
-  for (const r of ['/', '/departments', '/departments/dept-jr-trades', '/workflows', '/workflows/wf-ski-intake?node=has-res', '/workflows/wf-ski-intake?view=guide', '/systems/sys-rental-record', '/glossary', '/review', '/search?q=bsl', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/review/sources']) {
+  for (const r of ['/', '/?q=trade', '/answers', '/answers/ans-jrt-out-of-stock', '/answers/ans-ski-where-to-start', '/explore', '/departments', '/departments/dept-jr-trades', '/workflows', '/workflows/wf-ski-intake?node=has-res', '/workflows/wf-ski-intake?view=guide', '/systems/sys-rental-record', '/glossary', '/review', '/search?q=bsl', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/review/sources']) {
     await page.goto(base + r, { waitUntil: 'networkidle' })
     await page.waitForTimeout(500)
     await page.addScriptTag({ content: axe })
@@ -697,15 +809,15 @@ async function privateSuite(browser) {
       await page.locator('label.check input').uncheck()
       await page.locator('form .btn--primary.btn--block').tap()
       await page.waitForTimeout(1500)
-      ok('read key opens the atlas', await page.locator('.masthead__title').isVisible())
-      ok('reader is not an editor', await page.locator('button[aria-label="Unlock editing"]').isVisible())
+      ok('read key opens the atlas', await page.locator('.ask__title').isVisible())
+      ok('reader is not an editor (no owner tools)', (await page.locator('.topbar__actions').count()) === 0)
       const stored = await page.evaluate(() => ({ key: localStorage.getItem('ops.editKey'), cache: localStorage.getItem('ops.cache.v1'), trusted: localStorage.getItem('ops.trusted') }))
       ok('read key is never stored', stored.key === null)
       ok('not remembered: no offline copy written', stored.cache === null && stored.trusted === null)
       const write = await page.evaluate(async () => (await fetch('/api/entities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"entity":{}}' })).status)
       ok('reader’s browser cannot write', write === 401)
       ok('unofficial note shown in the app', await page.locator('.disclaimer').first().isVisible())
-      await page.locator('button[aria-label="Unlock editing"]').tap()
+      await page.goto(base + '/explore', { waitUntil: 'networkidle' })
       await page.locator('button', { hasText: 'Lock this device' }).tap()
       await page.waitForTimeout(800)
       ok('reader can lock the device', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
@@ -722,7 +834,7 @@ async function privateSuite(browser) {
       await page.locator('#edit-key').fill(KEY)
       await page.locator('form .btn--primary.btn--block').tap()
       await page.waitForTimeout(1500)
-      ok('unlocking loads the atlas', await page.locator('.masthead__title').isVisible())
+      ok('unlocking loads the atlas', await page.locator('.ask__title').isVisible())
       ok('editor is unlocked', await page.locator('button[aria-label="Editing unlocked — tap to lock"]').isVisible())
       const imgOk = await page.evaluate(async (id) => (await fetch('/api/images?id=' + id)).status, up.body.image.id)
       ok('read session cookie lets images load (no key in URLs)', imgOk === 200)
@@ -755,6 +867,7 @@ async function main() {
     await apiSuite(base)
     await layoutSuite(browser, base)
     await explorerSuite(browser, base)
+    await guideSuite(browser, base)
     await learningSuite(browser, base)
     await juniorTradeSuite(browser, base)
     await editingSuite(browser, base)

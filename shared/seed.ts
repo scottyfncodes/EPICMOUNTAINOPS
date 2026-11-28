@@ -22,6 +22,7 @@ import type {
   Source,
   System,
   Workflow,
+  Answer,
 } from './types'
 
 const T = '2026-11-04T12:00:00.000Z'
@@ -1232,7 +1233,120 @@ const notes: Note[] = [
  * has edited them yet (no revision) and they were not deleted — so a
  * person's own edits and deletions always win.
  */
-export const SEED_VERSION = 2
+/* ------------------------------------------------------------------ */
+/* Answers (content v3)                                               */
+/* Every answer restates only what the workflows and sources above     */
+/* already say, links back to them, and keeps their provenance.         */
+/* ------------------------------------------------------------------ */
+const T3 = '2026-11-28T12:00:00.000Z'
+const answerBase = { createdAt: T3, updatedAt: T3, rules: [], exclusions: [], exceptions: [], nextSteps: [] }
+
+const answers: Answer[] = [
+  {
+    ...answerBase,
+    status: 'observed',
+    illustrative: false,
+    sourceIds: ['src-jrt-field-notes'],
+    id: 'ans-jrt-out-of-stock',
+    type: 'answer',
+    title: 'The size we need isn’t in stock. What can the family do?',
+    aka: ['out of stock', 'no size', 'sold out', 'don’t have the size', 'restock'],
+    answer:
+      'Give them three options: call back later to check for a restock, try another Front Range location, or buy new boots or skis instead. Buying new is generally the preferred option when practical.',
+    nextSteps: ['Explain the three options.', 'Let the family choose, then continue from the option they pick.'],
+    escalation: 'Restock timing, and which locations to contact and how, haven’t been captured. Ask a lead.',
+    departmentIds: ['dept-jr-trades'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-out-of-stock', nodeId: 'explain' },
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'boot-out' },
+    ],
+  },
+  {
+    ...answerBase,
+    status: 'observed',
+    illustrative: false,
+    sourceIds: ['src-jrt-field-notes'],
+    id: 'ans-jrt-new-price',
+    type: 'answer',
+    title: 'How much more are new boots or skis than the base package?',
+    aka: ['price', 'cost', 'how much', 'upgrade to new', 'package price'],
+    answer:
+      'Employee-reported estimates only: new boots run about $45 more than the base package (about $175), and new skis about $100 more. Confirm current pricing before quoting a customer.',
+    rules: ['Treat these figures as estimates from the floor, not published prices.'],
+    escalation: 'Confirm current pricing with a lead before quoting.',
+    departmentIds: ['dept-jr-trades'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'boot-out' },
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'ski-out' },
+    ],
+  },
+  {
+    ...answerBase,
+    status: 'unverified',
+    illustrative: false,
+    sourceIds: ['src-jrt-website'],
+    id: 'ans-jrt-trade-in',
+    type: 'answer',
+    title: 'How does Junior Trade trade-in credit work?',
+    aka: ['trade in', 'trade-in value', 'credit', 'move up a size', 'outgrow'],
+    answer:
+      'The public Junior Trade page describes trade-in credit of 50% of the original purchase price toward larger equipment. Eligibility, current pricing and terms haven’t been confirmed here.',
+    rules: ['Quote only what the public program page states.'],
+    nextSteps: ['Explain that buying new keeps strong trade-in value for when the child moves up to larger equipment.'],
+    escalation: 'Verify eligibility, current pricing and terms with a lead before presenting them as confirmed policy.',
+    departmentIds: ['dept-jr-trades'],
+    links: [{ type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'tradein' }],
+  },
+  {
+    ...answerBase,
+    status: 'observed',
+    illustrative: false,
+    sourceIds: ['src-jrt-field-notes'],
+    id: 'ans-jrt-height-weight',
+    type: 'answer',
+    title: 'The parent doesn’t know the child’s height or weight. Where can I find it?',
+    aka: ['height', 'weight', 'how tall', 'how heavy', 'appointment details'],
+    answer: 'Check the appointment details. They sometimes include the child’s height and weight, entered by the parent when booking.',
+    departmentIds: ['dept-jr-trades'],
+    links: [{ type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'checkin-appt' }],
+  },
+  {
+    ...answerBase,
+    status: 'observed',
+    illustrative: false,
+    sourceIds: ['src-jrt-field-notes'],
+    id: 'ans-astm-reference',
+    type: 'answer',
+    title: 'Can I use this app to set or test bindings?',
+    aka: ['ASTM', 'binding', 'DIN', 'release value', 'torque', 'binding test'],
+    answer:
+      'No. Binding testing and adjustment are safety-critical. This app holds no release values, torque specifications, adjustment instructions or test requirements. Follow current approved shop and manufacturer procedures, and only if you are trained and authorized.',
+    escalation: 'If you aren’t trained and authorized for this work, hand it to someone who is.',
+    departmentIds: ['dept-jr-trades', 'dept-ski'],
+    links: [
+      { type: 'workflow', id: 'wf-jrt-fitting', nodeId: 'astm-warn' },
+      { type: 'glossary', id: 'gl-astm' },
+    ],
+  },
+  {
+    ...answerBase,
+    status: 'unverified',
+    illustrative: true,
+    sourceIds: ['src-starter'],
+    id: 'ans-ski-where-to-start',
+    type: 'answer',
+    title: 'A customer is at the rental counter. Where do I start?',
+    aka: ['new customer', 'walk-in', 'reservation', 'check in', 'first step'],
+    answer: 'Ask whether they have a reservation. If they do, look it up. If not, start a walk-in rental. Then confirm their information before boot fitting.',
+    departmentIds: ['dept-ski', 'dept-snowboard'],
+    links: [
+      { type: 'workflow', id: 'wf-ski-intake', nodeId: 'has-res' },
+      { type: 'workflow', id: 'wf-snb-intake', nodeId: 'has-res' },
+    ],
+  },
+]
+
+export const SEED_VERSION = 3
 
 export const SEED_UPDATES: Record<number, { note: string; ids: string[] }> = {
   2: {
@@ -1264,6 +1378,10 @@ export const SEED_UPDATES: Record<number, { note: string; ids: string[] }> = {
       'q-jrt-locations',
     ],
   },
+  3: {
+    note: 'Answers: first standardized question-and-answer records',
+    ids: answers.map((a) => a.id),
+  },
 }
 
-export const seedEntities: Entity[] = [...sources, ...systems, ...equipment, ...workflows, ...departments, ...glossary, ...notes]
+export const seedEntities: Entity[] = [...sources, ...systems, ...equipment, ...workflows, ...departments, ...glossary, ...notes, ...answers]

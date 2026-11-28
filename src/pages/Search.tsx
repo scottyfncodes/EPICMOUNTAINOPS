@@ -1,38 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
-import { StatusBadge } from '../components/ui'
-import { buildIndex, KIND_LABEL, runSearch, snippet, type ResultKind, type SearchHit } from '../lib/search'
-import { useAtlas } from '../lib/store'
-import type { Status } from '../../shared/types'
+import { ResultList } from '../components/Results'
+import { buildIndex, KIND_LABEL, runSearch, type ResultKind } from '../lib/search'
+import { useAtlas, useStore } from '../lib/store'
 
-const KIND_ICON: Record<ResultKind, string> = {
-  department: 'peaks',
-  section: 'layers',
-  workflow: 'flow',
-  step: 'flow',
-  system: 'system',
-  equipment: 'wrench',
-  glossary: 'book',
-  note: 'question',
-  source: 'layers',
-}
-
-const ORDER: ResultKind[] = ['glossary', 'workflow', 'step', 'system', 'equipment', 'department', 'section', 'note', 'source']
-
-function Highlight({ text, terms }: { text: string; terms: string[] }) {
-  if (!terms.length || !text) return <>{text}</>
-  const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
-  const parts = text.split(re)
-  return (
-    <>
-      {parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}
-    </>
-  )
-}
+const ORDER: ResultKind[] = ['answer', 'glossary', 'workflow', 'step', 'system', 'equipment', 'department', 'section', 'note', 'source']
 
 export function SearchPage() {
   const atlas = useAtlas()
+  const { canEdit } = useStore()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState(params.get('q') || '')
   const [kind, setKind] = useState<ResultKind | 'all'>('all')
@@ -72,7 +49,7 @@ export function SearchPage() {
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search everything — try “BSL”, “return”, “walk”"
+          placeholder="Search answers, steps and terms"
           aria-label="Search everything"
           autoComplete="off"
           enterKeyHint="search"
@@ -109,7 +86,7 @@ export function SearchPage() {
 
       {!q && (
         <div className="search-empty">
-          <p className="muted">Search covers departments, workflows, every individual step, systems, equipment, glossary terms and notes. Partial words and acronyms work.</p>
+          <p className="muted">Search covers answers, departments, workflows, every individual step, systems, equipment, glossary terms and notes. Partial words and acronyms work.</p>
           <div className="kicker">Try a term</div>
           <div className="chips">
             {suggestions.map((g) => (
@@ -126,39 +103,24 @@ export function SearchPage() {
           <p>
             No results for <b>“{q}”</b>.
           </p>
-          <p className="muted">Unknown term? Add it to the glossary so it’s here next time.</p>
-          <Link className="btn btn--ghost" to="/add/glossary">
-            <Icon name="plus" size={16} /> Add glossary entry
-          </Link>
+          <p className="muted">Try a shorter word, or browse by department. Still stuck? Ask a lead or the manager on shift.</p>
+          <div className="row gap-s wrap">
+            <Link className="btn btn--ghost" to="/">
+              <Icon name="home" size={16} /> Departments
+            </Link>
+            <Link className="btn btn--ghost" to="/answers">
+              <Icon name="question" size={16} /> All questions
+            </Link>
+            {canEdit && (
+              <Link className="btn btn--ghost" to="/add/glossary">
+                <Icon name="plus" size={16} /> Add glossary entry
+              </Link>
+            )}
+          </div>
         </div>
       )}
 
-      <ol className="results" aria-live="polite">
-        {shown.map((h: SearchHit, i) => (
-          <li key={h.id}>
-            <Link to={h.href} className={`result ${i === active ? 'is-active' : ''}`} viewTransition>
-              <span className={`result__icon result__icon--${h.kind}`}>
-                <Icon name={KIND_ICON[h.kind]} size={16} />
-              </span>
-              <span className="result__main">
-                <span className="result__where">
-                  {KIND_LABEL[h.kind]}
-                  {h.where ? ` · ${h.where}` : ''}
-                </span>
-                <span className="result__title">
-                  <Highlight text={h.title} terms={h.terms} />
-                </span>
-                {h.body && (
-                  <span className="result__snip">
-                    <Highlight text={snippet(h.body, h.terms)} terms={h.terms} />
-                  </span>
-                )}
-              </span>
-              {h.status && <StatusBadge status={h.status as Status} compact />}
-            </Link>
-          </li>
-        ))}
-      </ol>
+      <ResultList hits={shown} active={active} />
     </div>
   )
 }

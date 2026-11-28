@@ -37,7 +37,7 @@ const SYSTEM_KIND: Record<System['kind'], string> = {
 /* ------------------------------------------------------------------ */
 export function SystemsIndex() {
   const atlas = useAtlas()
-  const { canEdit, requestEdit } = useStore()
+  const { canEdit } = useStore()
   const location = useLocation()
   const navigate = useNavigate()
   const tab = location.pathname.startsWith('/equipment') ? 'equipment' : 'systems'
@@ -62,9 +62,11 @@ export function SystemsIndex() {
         title="Systems & programs"
         sub="Every platform, program, tool and piece of equipment encountered — and the workflows that depend on each."
         actions={
-          <button className="btn btn--primary" onClick={() => (canEdit ? setCreating(true) : requestEdit())}>
-            <Icon name="plus" size={16} /> New {tab === 'systems' ? 'system' : 'equipment'}
-          </button>
+          canEdit && (
+            <button className="btn btn--primary" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={16} /> New {tab === 'systems' ? 'system' : 'equipment'}
+            </button>
+          )
         }
       />
       <div className="tabs" role="tablist">
@@ -332,7 +334,7 @@ const GLOSS_KIND: Record<GlossaryEntry['kind'], string> = {
 
 export function GlossaryIndex() {
   const atlas = useAtlas()
-  const { canEdit, requestEdit } = useStore()
+  const { canEdit } = useStore()
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<'all' | GlossaryEntry['kind']>('all')
   const [creating, setCreating] = useState(false)
@@ -360,9 +362,11 @@ export function GlossaryIndex() {
         title="Operational language"
         sub="Acronyms, equipment and shop terms. Terms are linked automatically wherever they appear in the atlas."
         actions={
-          <button className="btn btn--primary" onClick={() => (canEdit ? setCreating(true) : requestEdit())}>
-            <Icon name="plus" size={16} /> New term
-          </button>
+          canEdit && (
+            <button className="btn btn--primary" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={16} /> New term
+            </button>
+          )
         }
       />
       <div className="filters filters--sticky">
@@ -487,11 +491,12 @@ export function GlossaryDetail() {
 
 /* ------------------------------------------------------------------ */
 export function NotesBox({ notes, entity, nodeId }: { notes: ReturnType<ReturnType<typeof useAtlas>['notesFor']>; entity: Entity; nodeId?: string }) {
-  const { canEdit, requestEdit } = useStore()
+  const { canEdit } = useStore()
   const { open } = useCapture()
   const node = nodeId && entity.type === 'workflow' ? entity.nodes.find((n) => n.id === nodeId) : undefined
   const target = { type: entity.type, id: entity.id, nodeId, label: node ? `${entity.type === 'workflow' && entity.code ? entity.code + ' › ' : ''}${node.label}` : entity.title }
-  const go = (mode: 'screenshot' | 'observation' | 'question') => (canEdit ? open(mode, target) : requestEdit())
+  const go = (mode: 'screenshot' | 'observation' | 'question') => open(mode, target)
+  if (!canEdit && !notes.length) return null
   return (
     <Section title="Questions & observations" kicker="Clarify">
       {notes.length > 0 && (
@@ -509,7 +514,7 @@ export function NotesBox({ notes, entity, nodeId }: { notes: ReturnType<ReturnTy
           ))}
         </ul>
       )}
-      <div className="quickcap" role="group" aria-label="Capture about this">
+      {canEdit && <div className="quickcap" role="group" aria-label="Capture about this">
         <button className="quickcap__btn" onClick={() => go('screenshot')}>
           <Icon name="camera" size={18} /> Screenshot
         </button>
@@ -519,7 +524,7 @@ export function NotesBox({ notes, entity, nodeId }: { notes: ReturnType<ReturnTy
         <button className="quickcap__btn" onClick={() => go('question')}>
           <Icon name="question" size={18} /> Question
         </button>
-      </div>
+      </div>}
     </Section>
   )
 }

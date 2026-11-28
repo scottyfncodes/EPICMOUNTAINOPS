@@ -7,17 +7,26 @@ import { GlossaryPeekProvider } from './GlossaryPeek'
 import { Icon, type IconName } from './Icon'
 import { Sheet } from './Sheet'
 
-const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
-  { to: '/', label: 'Command', icon: 'home', end: true },
-  { to: '/departments', label: 'Departments', icon: 'peaks' },
-  { to: '/workflows', label: 'Workflows', icon: 'flow' },
-  { to: '/systems', label: 'Systems', icon: 'system' },
-  { to: '/glossary', label: 'Glossary', icon: 'book' },
+/** Three places, always one tap away: start over, look it up, learn more. */
+const NAV: { to: string; label: string; icon: IconName; end?: boolean; also?: RegExp }[] = [
+  { to: '/', label: 'Home', icon: 'home', end: true, also: /^\/(answers\/|departments\/)/ },
+  { to: '/search', label: 'Search', icon: 'search' },
+  { to: '/explore', label: 'Explore', icon: 'map', also: /^\/(answers$|departments$|workflows|systems|equipment|glossary|review|add)/ },
 ]
+
+/** Where Back goes when there is no history to return to (a shared or bookmarked link). */
+export function parentOf(path: string): string {
+  if (/^\/(systems|equipment)\/./.test(path)) return '/systems'
+  if (/^\/glossary\/./.test(path)) return '/glossary'
+  if (/^\/review\/./.test(path)) return '/review'
+  if (/^\/add\/./.test(path)) return '/add'
+  if (/^\/(answers|departments|workflows|systems|equipment|glossary|review|add)$/.test(path)) return '/explore'
+  return '/'
+}
 
 export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
-    <Link to="/" className="wordmark" aria-label="Epic Mountain Ops — Command Center">
+    <Link to="/" className="wordmark" aria-label="Epic Mountain Ops — Home">
       <svg className="wordmark__mark" viewBox="0 0 512 512" aria-hidden="true">
         <rect width="512" height="512" rx="56" fill="var(--ink-2)" />
         <path d="M72 380 206 158 282 280 322 218 440 380Z" fill="#53656f" />
@@ -57,10 +66,12 @@ function AddButton() {
 }
 
 function Shell() {
-  const { state, atlas, canEdit, lock, requestEdit, offline } = useStore()
+  const { state, atlas, canEdit, lock, offline } = useStore()
   const location = useLocation()
   const navigate = useNavigate()
   const immersive = /^\/workflows\/[^/]+/.test(location.pathname)
+  const home = location.pathname === '/'
+  const back = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(parentOf(location.pathname)))
   const reviewCount = atlas.all.filter((e) => (e.type === 'note' && e.kind === 'question' && !e.resolved) || e.status === 'outdated').length
 
   useEffect(() => {
@@ -84,29 +95,46 @@ function Shell() {
       {!immersive && (
         <>
           <header className="topbar">
-            <Wordmark />
-            <div className="topbar__actions">
-              <Link to="/search" className="iconbtn iconbtn--lg" aria-label="Search everything">
-                <Icon name="search" />
-              </Link>
-              <Link to="/review" className="iconbtn iconbtn--lg badge-host" aria-label={`Review queue, ${reviewCount} open`}>
-                <Icon name="inbox" />
-                {reviewCount > 0 && <span className="badge">{reviewCount}</span>}
-              </Link>
-              <button
-                className={`iconbtn iconbtn--lg ${canEdit ? 'is-active' : ''}`}
-                onClick={() => (canEdit ? (confirm('Lock editing on this device?') ? lock() : null) : requestEdit())}
-                aria-label={canEdit ? 'Editing unlocked — tap to lock' : 'Unlock editing'}
-                title={canEdit ? 'Editing unlocked' : 'Unlock editing'}
-              >
-                <Icon name={canEdit ? 'unlock' : 'lock'} />
-              </button>
-              <AddButton />
+            <div className="topbar__lead">
+              {home ? (
+                <Wordmark />
+              ) : (
+                <>
+                  <button className="backbtn" onClick={back} aria-label="Back">
+                    <Icon name="back" size={20} />
+                    <span>Back</span>
+                  </button>
+                  <Wordmark compact />
+                </>
+              )}
             </div>
+            {canEdit && (
+              <div className="topbar__actions" aria-label="Owner tools">
+                <Link to="/review" className="iconbtn iconbtn--lg badge-host" aria-label={`Review queue, ${reviewCount} open`}>
+                  <Icon name="inbox" />
+                  {reviewCount > 0 && <span className="badge">{reviewCount}</span>}
+                </Link>
+                <button
+                  className="iconbtn iconbtn--lg is-active"
+                  onClick={() => (confirm('Lock editing on this device?') ? lock() : null)}
+                  aria-label="Editing unlocked — tap to lock"
+                  title="Editing unlocked"
+                >
+                  <Icon name="unlock" />
+                </button>
+                <AddButton />
+              </div>
+            )}
           </header>
           <nav className="rail" aria-label="Primary">
             {NAV.map((n) => (
-              <NavLink key={n.to} to={n.to} end={n.end} className="rail__item" viewTransition>
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end={n.end}
+                className={({ isActive }) => `rail__item ${isActive || n.also?.test(location.pathname) ? 'active' : ''}`}
+                viewTransition
+              >
                 <Icon name={n.icon} size={22} />
                 <span>{n.label}</span>
               </NavLink>

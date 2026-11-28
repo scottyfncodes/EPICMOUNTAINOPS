@@ -79,6 +79,7 @@ const TYPE_ICON: Record<EntityType, IconName> = {
   glossary: 'book',
   note: 'question',
   source: 'layers',
+  answer: 'question',
 }
 export const typeIcon = (t: EntityType) => TYPE_ICON[t]
 

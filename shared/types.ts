@@ -24,6 +24,7 @@ export type EntityType =
   | 'glossary'
   | 'note'
   | 'source'
+  | 'answer'
 
 export interface BaseEntity {
   id: string
@@ -237,7 +238,34 @@ export interface Source extends BaseEntity {
   url?: string
 }
 
-export type Entity = Department | Workflow | System | Equipment | GlossaryEntry | Note | Source
+/**
+ * One plain-English question with a standardized answer: what an employee
+ * needs with a customer in front of them. Answers link to departments,
+ * workflow steps, glossary terms and sources — they never copy them, so
+ * several navigation paths can lead to the same record.
+ *
+ * `title` is the question as employees would ask it.
+ */
+export interface Answer extends BaseEntity {
+  type: 'answer'
+  /** The immediate, concise answer (1–3 sentences). */
+  answer: string
+  /** Other ways people ask it — searchable. */
+  aka: string[]
+  rules?: string[]
+  exclusions?: string[]
+  exceptions?: string[]
+  nextSteps?: string[]
+  /** Suggested customer-facing wording. Shown only once the answer is Verified. */
+  sayThis?: string
+  /** What to do when this doesn't cover the situation. */
+  escalation?: string
+  departmentIds: string[]
+  /** Workflows, individual steps, systems, glossary terms, other answers. */
+  links: EntityRef[]
+}
+
+export type Entity = Department | Workflow | System | Equipment | GlossaryEntry | Note | Source | Answer
 
 export interface ImageMeta {
   id: string

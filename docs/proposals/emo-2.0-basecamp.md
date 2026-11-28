@@ -1,6 +1,6 @@
 # Epic Mountain Ops 2.0 — Basecamp proposal
 
-*Status: for review, not implemented. Written 27 Nov 2026 (which happens to be Black Friday).*
+*Written 27 Nov 2026 (which happens to be Black Friday). Approved with the five recommended changes. Phase 0 (privacy) and Phase 1 (shell, home, answers) are implemented; Phases 2–4 are not.*
 
 **In one line:** Keep the existing architecture, which is already the right one: one versioned JSONB entity store with id references, an authorized-source verification rule and a field-guide renderer. Add two content types (`program` and `answer`), work out seasonality from dates instead of storing it, and replace the Command Center with a calm search-first home. Do one thing first, before anything else: make production private. It is publicly readable today.
 

@@ -174,18 +174,20 @@ export function HistoryPanel({ entity, open, onClose }: { entity: Entity; open: 
 
 /** Edit + History buttons for detail pages. */
 export function EntityActions({ entity }: { entity: Entity }) {
-  const { canEdit, requestEdit } = useStore()
+  const { canEdit } = useStore()
   const [editing, setEditing] = useState(false)
   const [history, setHistory] = useState(false)
   const [reviewing, setReviewing] = useState(false)
+  // Owner tools stay out of an employee's way until editing is unlocked.
+  if (!canEdit) return null
   return (
     <>
       <div className="row gap-s wrap">
-        <button className="btn btn--ghost" onClick={() => (canEdit ? setReviewing(true) : requestEdit())}>
+        <button className="btn btn--ghost" onClick={() => setReviewing(true)}>
           <StatusGlyph status={entity.status} size={14} /> Review status
         </button>
-        <button className="btn btn--ghost" onClick={() => (canEdit ? setEditing(true) : requestEdit())}>
-          <Icon name={canEdit ? 'edit' : 'lock'} size={16} /> Edit
+        <button className="btn btn--ghost" onClick={() => setEditing(true)}>
+          <Icon name="edit" size={16} /> Edit
         </button>
         <button className="btn btn--ghost" onClick={() => setHistory(true)}>
           <Icon name="history" size={16} /> History

@@ -10,6 +10,7 @@ import type {
   ImageMeta,
   Note,
   Source,
+  Answer,
   System,
   Workflow,
 } from '../../shared/types'
@@ -26,6 +27,7 @@ type ByType = {
   glossary: GlossaryEntry
   note: Note
   source: Source
+  answer: Answer
 }
 
 export interface NodeRef {

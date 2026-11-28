@@ -68,7 +68,7 @@ export interface CameFrom {
 
 function ExplorerInner({ id }: { id: string }) {
   const atlas = useAtlas()
-  const { canEdit, requestEdit, save, toast } = useStore()
+  const { canEdit, save, toast } = useStore()
   const navigate = useNavigate()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
@@ -630,6 +630,9 @@ function ExplorerInner({ id }: { id: string }) {
         <button className="iconbtn iconbtn--lg" onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate(backTo))} aria-label="Back">
           <Icon name="back" />
         </button>
+        <Link to="/" className="iconbtn iconbtn--lg xbar__home" aria-label="Home">
+          <Icon name="home" />
+        </Link>
         <div className="xbar__title">
           <div className="xbar__kicker">
             {dept && dept.type === 'department' && (
@@ -663,9 +666,9 @@ function ExplorerInner({ id }: { id: string }) {
           >
             <Icon name="info" />
           </button>
-          {!editing && (
-            <button className="iconbtn iconbtn--lg" onClick={() => (canEdit ? setEditing(true) : requestEdit())} aria-label="Edit workflow map">
-              <Icon name={canEdit ? 'edit' : 'lock'} />
+          {!editing && canEdit && (
+            <button className="iconbtn iconbtn--lg" onClick={() => setEditing(true)} aria-label="Edit workflow map">
+              <Icon name="edit" />
             </button>
           )}
         </div>
@@ -946,9 +949,11 @@ function ExplorerInner({ id }: { id: string }) {
         className="sheet--explorer sheet--page"
         footer={
           <div className="row gap-s">
-            <button className="btn btn--ghost" onClick={() => (canEdit ? (dirty ? toast('Save or discard your map changes first.', 'info') : setEditMeta(true)) : requestEdit())}>
-              <Icon name="edit" size={16} /> Edit details
-            </button>
+            {canEdit && (
+              <button className="btn btn--ghost" onClick={() => (dirty ? toast('Save or discard your map changes first.', 'info') : setEditMeta(true))}>
+                <Icon name="edit" size={16} /> Edit details
+              </button>
+            )}
             <button className="btn btn--ghost" onClick={() => setHistory(true)}>
               <Icon name="history" size={16} /> History
             </button>
