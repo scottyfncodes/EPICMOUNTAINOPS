@@ -10,14 +10,17 @@ An interactive operations atlas for mountain retail and rental operations — de
 
 | Destination | What it does |
 |---|---|
-| **Command Center** `/` | Departments at a glance, reference tiles, verification meter, open questions, recently viewed / updated. |
-| **Departments** `/departments/:id` | Hub per department: sections → workflows, responsibilities, systems, tools & equipment, hand-offs to other departments, glossary, open questions. |
-| **Workflow Explorer** `/workflows/:id?node=…` | Interactive flowchart (React Flow). Pinch-zoom, drag/two-finger pan, mouse-wheel zoom, trackpad pan + pinch, fit, center selected, minimap, map ⇄ step-list view. Tap any step for the 11-field detail panel. Hand-off steps navigate to the linked workflow. Edit mode: drag, add (step / decision / warning / parallel / hand-off / unknown / end), connect, label branches, auto-arrange, save. |
+| **Home** `/` | One question — *What do you need?* — a search box that answers as you type (answers first), your departments, and a quiet way into the learning material. No dashboard. |
+| **Answers** `/answers/:id` | The standard answer screen: the question, its trust in words (*Verified* · *Not verified* · *Not current*), the answer, then rules, exclusions, exceptions, next steps (opening the exact workflow step), escalation, related items and source. Customer wording (*Say this*) appears only once an answer is Verified. `/answers` lists every question by department. |
+| **Departments** `/departments/:id` | Common questions first, then the hub: sections → workflows, responsibilities, systems, tools & equipment, hand-offs, glossary, open questions. |
+| **Explore** `/explore` | The learning material — all questions, departments in depth, workflow maps, systems, glossary, *How work moves* — and the owner tools. |
+| **Workflow Explorer** `/workflows/:id?node=…` | Interactive flowchart (React Flow) and step-by-step field guide. Pinch-zoom, pan, fit, minimap, map ⇄ guide. Tap any step for the 11-field detail panel. Hand-off steps navigate to the linked workflow. Edit mode (owner): drag, add, connect, label branches, auto-arrange, save. |
 | **Systems & programs** `/systems`, `/equipment` | Searchable directory; each entry lists every workflow *and individual step* that references it. |
-| **Glossary** `/glossary` | A–Z, searchable; terms are auto-linked wherever they appear in the atlas. |
-| **Review** `/review` | Open questions, observations, content by verification status, sources. |
-| **Add** `/add` | Capture a workflow, step, system, equipment, glossary entry, screenshot, observation or question. |
-| **Search** `/search` | Prefix + fuzzy search across departments, workflows, every step, systems, equipment, glossary and notes, with deep links straight to a step. |
+| **Glossary** `/glossary` | A–Z, searchable; terms are auto-linked wherever they appear. |
+| **Search** `/search` | Prefix + fuzzy search across answers, departments, workflows, every step, systems, equipment, glossary and notes. Answers rank first. |
+| **Review** `/review` · **Add** `/add` | Owner tools: open questions, verification, sources, integrity; capture an answer, workflow, step, system, term, screenshot, observation or question. |
+
+**Getting around.** Home · Search · Explore are always one tap away (bottom bar on phones, left rail on desktop); every screen below Home has **Back** (or Home, from a shared link). Owner tools — the top-bar Review / Add / lock, *Edit*, *New…* and capture buttons — appear only once editing is unlocked; readers never see them.
 
 ## Junior Trade (employee field notes)
 
@@ -71,7 +74,7 @@ tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro 
 
 **Content versions.** `shared/seed.ts` holds the starter content and a list of changes per content version. A new database gets everything; an existing one is updated in one transaction that adds new items and refreshes starter items **only if nobody has edited them** (no revision) **or deleted them** — so the owner's work always wins. Each change is recorded in version history.
 
-**Data model.** One `entities` table holds every content item as JSONB (`department`, `workflow`, `system`, `equipment`, `glossary`, `note`, `source`). Items reference each other by id, never by copying text — a system supports many workflows, a term appears in many steps, an image supports many items. Workflow steps and connections live inside the workflow document. `entity_versions` keeps every revision; `images` stores compressed reference images. Migrations are idempotent and run automatically.
+**Data model.** One `entities` table holds every content item as JSONB (`department`, `workflow`, `system`, `equipment`, `glossary`, `note`, `source`, `answer`). An answer references departments, workflow steps and terms by id, so several paths lead to one record. Items reference each other by id, never by copying text — a system supports many workflows, a term appears in many steps, an image supports many items. Workflow steps and connections live inside the workflow document. `entity_versions` keeps every revision; `images` stores compressed reference images. Migrations are idempotent and run automatically.
 
 **Access.** The deployed atlas is **private**: every read — content, version history, deleted items, images — needs a key or a read session, and the app shell holds no content (it is all fetched from the API after unlocking).
 

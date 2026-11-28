@@ -109,6 +109,20 @@ export const SCHEMAS: Record<EntityType, FieldDef[]> = {
     { key: 'answer', label: 'Answer / outcome', kind: 'textarea' },
     ...provenance,
   ],
+  answer: [
+    { key: 'title', label: 'Question', kind: 'text', required: true, help: 'Word it the way an employee or customer would ask it.' },
+    { key: 'answer', label: 'Answer', kind: 'textarea', required: true, rows: 3, help: 'One to three sentences. This is what a stressed employee reads first — put detail below.' },
+    { key: 'aka', label: 'Other ways people ask', kind: 'list', help: 'Words and phrases people search with.' },
+    { key: 'departmentIds', label: 'Departments', kind: 'refs', types: ['department'] },
+    { key: 'rules', label: 'Rules', kind: 'list' },
+    { key: 'exclusions', label: 'Exclusions — what this doesn’t cover', kind: 'list' },
+    { key: 'exceptions', label: 'Exceptions', kind: 'list' },
+    { key: 'nextSteps', label: 'Next steps', kind: 'list' },
+    { key: 'links', label: 'Steps & related items', kind: 'links', help: 'Workflow steps that carry it out, and related terms or answers.' },
+    { key: 'sayThis', label: 'Say this — customer wording', kind: 'textarea', rows: 2, help: 'Only shown to employees once this answer is Verified.' },
+    { key: 'escalation', label: 'If this doesn’t cover it', kind: 'textarea', rows: 2, help: 'Who to ask or what to do when the situation is different.' },
+    ...provenance,
+  ],
   source: [
     { key: 'title', label: 'Source name', kind: 'text', required: true },
     { key: 'kind', label: 'Type', kind: 'select', options: opt({ document: 'Document', training: 'Training session', demonstration: 'Demonstration', verbal: 'Verbal instruction', screenshot: 'Screenshot', firsthand: 'First-hand experience', other: 'Other' }) },
@@ -540,6 +554,7 @@ function LinksInput({ value, onChange }: { value: EntityRef[]; onChange: (v: Ent
 export function validateEntity(e: Entity, lookupSource: (id: string) => Source | undefined = () => undefined): string | null {
   if (!e.title?.trim()) return 'Add a title first.'
   if (e.type === 'glossary' && !e.definition?.trim()) return 'Add a definition.'
+  if (e.type === 'answer' && !e.answer?.trim()) return 'Add the answer.'
   return verificationProblem(e, lookupSource)
 }
 
@@ -563,6 +578,7 @@ export function blankEntity(type: EntityType, extra: Partial<Entity> = {}): Enti
     glossary: { kind: 'general', definition: '', aka: [], departmentIds: [], systemIds: [], workflowIds: [] },
     note: { kind: 'observation', links: [], resolved: false, status: 'observed' },
     source: { kind: 'firsthand', authorized: false },
+    answer: { answer: '', aka: [], rules: [], exclusions: [], exceptions: [], nextSteps: [], departmentIds: [], links: [] },
   }
   return { ...base, type, ...byType[type], ...extra } as Entity
 }

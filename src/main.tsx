@@ -4,7 +4,9 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { StoreProvider } from './lib/store'
-import { CommandCenter } from './pages/CommandCenter'
+import { Home } from './pages/Home'
+import { AnswerPage, AnswersIndex } from './pages/Answer'
+import { Explore } from './pages/Explore'
 import { DepartmentHub, DepartmentsIndex } from './pages/Departments'
 import { NotFound } from './pages/NotFound'
 import { EquipmentDetail, GlossaryDetail, GlossaryIndex, SystemDetail, SystemsIndex } from './pages/Reference'
@@ -15,6 +17,7 @@ import './styles/capture.css'
 import './styles/review.css'
 import './styles/atlas.css'
 import './styles/stages.css'
+import './styles/guide.css'
 
 // Heavier, less-visited screens load on demand.
 const WorkflowExplorer = lazy(() => import('./explorer/Explorer').then((m) => ({ default: m.WorkflowExplorer })))
@@ -62,7 +65,10 @@ const router = createBrowserRouter([
     element: <AppShell />,
     errorElement: <ErrorBoundary.RouteError />,
     children: [
-      { path: '/', element: <CommandCenter /> },
+      { path: '/', element: <Home /> },
+      { path: '/answers', element: <AnswersIndex /> },
+      { path: '/answers/:id', element: <AnswerPage /> },
+      { path: '/explore', element: <Explore /> },
       { path: '/departments', element: <DepartmentsIndex /> },
       { path: '/departments/:id', element: <DepartmentHub /> },
       { path: '/workflows', element: <WorkflowsIndex /> },

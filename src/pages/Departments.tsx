@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Department, Workflow } from '../../shared/types'
 import { Topo } from '../components/Art'
+import { ChoiceList } from '../components/Choices'
+import { TrustBadge } from '../components/Trust'
 import { EntityActions, EntityEditor } from '../components/Editor'
 import { blankEntity } from '../components/Forms'
 import { Icon } from '../components/Icon'
@@ -15,7 +17,7 @@ import { NotFound } from './NotFound'
 
 export function DepartmentsIndex() {
   const atlas = useAtlas()
-  const { canEdit, requestEdit } = useStore()
+  const { canEdit } = useStore()
   const [creating, setCreating] = useState(false)
   return (
     <div className="page">
@@ -24,9 +26,11 @@ export function DepartmentsIndex() {
         title="The operation, by department"
         sub="Each department hub groups its workflows, systems, equipment and the hand-offs it shares with other teams."
         actions={
-          <button className="btn btn--ghost" onClick={() => (canEdit ? setCreating(true) : requestEdit())}>
-            <Icon name="plus" size={16} /> New department
-          </button>
+          canEdit && (
+            <button className="btn btn--ghost" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={16} /> New department
+            </button>
+          )
         }
       />
       <div className="deptlist">
@@ -62,7 +66,7 @@ export function DepartmentsIndex() {
 export function DepartmentHub() {
   const { id } = useParams()
   const atlas = useAtlas()
-  const { canEdit, requestEdit, save } = useStore()
+  const { canEdit, save } = useStore()
   const dept = atlas.get<Department>(id)
   const [newWfFor, setNewWfFor] = useState<string | null>(null)
 
@@ -85,6 +89,7 @@ export function DepartmentHub() {
   const conns = atlas.departmentConnections(dept.id)
   const terms = atlas.glossaryFor('departmentIds', dept.id)
   const questions = atlas.notesFor('department', dept.id)
+  const answers = atlas.list('answer').filter((a) => a.departmentIds.includes(dept.id))
   const accent = ACCENTS[dept.accent].color
 
   return (
@@ -110,6 +115,17 @@ export function DepartmentHub() {
         />
       </div>
       <IllustrativeBanner entity={dept} />
+      {answers.length > 0 && (
+        <section className="homesec deptqs" aria-labelledby="h-qs">
+          <h2 id="h-qs" className="homehead">
+            Common questions
+          </h2>
+          <ChoiceList
+            label="Common questions"
+            items={answers.map((a) => ({ key: a.id, to: hrefFor(a), title: a.title, detail: <TrustBadge status={a.status} />, lead: <Icon name="question" size={18} /> }))}
+          />
+        </section>
+      )}
       {dept.description && (
         <div className="lede">
           <RichText text={dept.description} />
@@ -167,9 +183,11 @@ export function DepartmentHub() {
                   <div className="topic__head">
                     <span className="topic__num mono">{String(i + 1).padStart(2, '0')}</span>
                     <b>{s.title}</b>
-                    <button className="iconbtn" aria-label={`Add workflow to ${s.title}`} onClick={() => (canEdit ? setNewWfFor(s.id) : requestEdit())}>
-                      <Icon name="plus" size={18} />
-                    </button>
+                    {canEdit && (
+                      <button className="iconbtn" aria-label={`Add workflow to ${s.title}`} onClick={() => setNewWfFor(s.id)}>
+                        <Icon name="plus" size={18} />
+                      </button>
+                    )}
                   </div>
                   {s.description && <p className="topic__desc">{s.description}</p>}
                   {s.workflowIds.length ? (

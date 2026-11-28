@@ -127,6 +127,17 @@ export function buildDocs(atlas: Atlas): SearchDoc[] {
           where: `${e.kind}${e.resolved ? ' · resolved' : ''}`,
         })
         break
+      case 'answer':
+        docs.push({
+          ...common,
+          id: e.id,
+          kind: 'answer',
+          title: e.title,
+          aka: e.aka.join(' '),
+          body: join(e.answer, e.rules, e.exclusions, e.exceptions, e.nextSteps, e.escalation),
+          where: names(e.departmentIds).join(', ') || 'Answer',
+        })
+        break
       case 'source':
         docs.push({
           ...common,
@@ -162,12 +173,21 @@ export function buildIndex(atlas: Atlas) {
 
 export type SearchHit = SearchDoc & { score: number; terms: string[] }
 
+/**
+ * Answers are what someone with a customer in front of them needs, so they
+ * rank ahead of the structure that explains them (steps, workflows, terms).
+ */
+const KIND_WEIGHT: Partial<Record<ResultKind, number>> = { answer: 2.5, glossary: 1.2, source: 0.6, note: 0.7 }
+
 export function runSearch(ms: MiniSearch<SearchDoc>, q: string, limit = 60): SearchHit[] {
   const query = q.trim()
   if (!query) return []
   let hits = ms.search(query) as unknown as SearchHit[]
   if (!hits.length) hits = ms.search(query, { combineWith: 'OR' }) as unknown as SearchHit[]
-  return hits.slice(0, limit)
+  return hits
+    .map((h) => ({ ...h, score: h.score * (KIND_WEIGHT[h.kind] ?? 1) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
 }
 
 export const KIND_LABEL: Record<ResultKind, string> = {

@@ -4,7 +4,7 @@
  */
 import type { BodyLandmark, CalloutKind, Entity, EntityType, FlowEdge, FlowNode, NodeKind, Source, Status, Workflow } from './types'
 
-export const ENTITY_TYPES: EntityType[] = ['department', 'workflow', 'system', 'equipment', 'glossary', 'note', 'source']
+export const ENTITY_TYPES: EntityType[] = ['department', 'workflow', 'system', 'equipment', 'glossary', 'note', 'source', 'answer']
 export const STATUS_VALUES: Status[] = ['verified', 'observed', 'unverified', 'outdated']
 export const NODE_KINDS: NodeKind[] = ['start', 'step', 'decision', 'warning', 'parallel', 'link', 'unknown', 'end']
 export const CALLOUT_KINDS: CalloutKind[] = ['tip', 'estimate', 'published', 'safety']
@@ -107,9 +107,33 @@ export function validateEntityShape(input: unknown): Entity {
     const problem = validateWorkflowGraph((e as Workflow).nodes, (e as Workflow).edges)
     if (problem) throw new ValidationError(problem)
   }
+  if (e.type === 'answer') {
+    const problem = validateAnswer(e)
+    if (problem) throw new ValidationError(problem)
+  }
   if (e.type === 'source' && e.url !== undefined && e.url !== '' && !isSafeUrl(e.url)) throw new ValidationError('A source link must be a full https:// address.')
   if (JSON.stringify(e).length > 1_000_000) throw new ValidationError('Entity is too large.')
   return e as Entity
+}
+
+export const ANSWER_MAX = 600
+const ANSWER_LISTS = ['aka', 'rules', 'exclusions', 'exceptions', 'nextSteps'] as const
+
+/** An answer must lead with a short answer; every list is short plain text. */
+export function validateAnswer(e: Record<string, any>): string | null {
+  if (!isStr(e.answer) || !e.answer.trim()) return 'An answer needs the answer itself.'
+  if (e.answer.length > ANSWER_MAX) return `Keep the answer under ${ANSWER_MAX} characters — put detail in rules, exceptions or next steps.`
+  for (const f of ANSWER_LISTS) {
+    const v = e[f]
+    if (v === undefined) continue
+    if (!Array.isArray(v) || v.length > 20 || v.some((x) => !isStr(x) || x.length > 500)) return `“${f}” must be a short list of plain text.`
+  }
+  for (const f of ['sayThis', 'escalation'] as const)
+    if (e[f] !== undefined && (!isStr(e[f]) || e[f].length > 1000)) return `“${f}” is too long.`
+  if (!Array.isArray(e.departmentIds) || e.departmentIds.some((x: unknown) => !isStr(x))) return 'Departments are malformed.'
+  if (!Array.isArray(e.links) || e.links.length > 40) return 'Links are malformed.'
+  for (const l of e.links) if (!l || !ENTITY_TYPES.includes(l.type) || !isStr(l.id)) return 'A link points to an unknown kind of item.'
+  return null
 }
 
 /* ------------------------------------------------------------------ */
@@ -140,7 +164,13 @@ export function integrityReport(entities: Entity[], imageIds: Set<string>): Inte
     if (e.type === 'department')
       for (const s of e.sections)
         for (const w of s.workflowIds) if (!byId.has(w)) out.push({ entityId: e.id, kind: 'missing-ref', detail: `section “${s.title}” → ${w}` })
-    if (e.type === 'note') for (const l of e.links) if (!byId.has(l.id)) out.push({ entityId: e.id, kind: 'missing-ref', detail: `about → ${l.id}` })
+    if (e.type === 'note' || e.type === 'answer')
+      for (const l of e.links) {
+        const target = byId.get(l.id)
+        if (!target) out.push({ entityId: e.id, kind: 'missing-ref', detail: `${e.type === 'note' ? 'about' : 'link'} → ${l.id}` })
+        else if (l.nodeId && (target.type !== 'workflow' || !target.nodes.some((n) => n.id === l.nodeId)))
+          out.push({ entityId: e.id, kind: 'missing-ref', detail: `step → ${l.id}#${l.nodeId}` })
+      }
     if (e.type === 'workflow') {
       const connected = new Set<string>()
       for (const ed of e.edges) {

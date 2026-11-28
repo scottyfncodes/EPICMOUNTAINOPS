@@ -10,6 +10,7 @@ import { hrefFor } from '../lib/meta'
 import { useAtlas, useStore } from '../lib/store'
 
 const OPTIONS: { key: string; title: string; body: string; icon: IconName }[] = [
+  { key: 'answer', title: 'Answer', body: 'A question employees ask, with a standard answer.', icon: 'question' },
   { key: 'workflow', title: 'New workflow', body: 'Map a process from start to finish.', icon: 'flow' },
   { key: 'step', title: 'New step', body: 'Add a step to an existing workflow.', icon: 'plus' },
   { key: 'system', title: 'System or program', body: 'Software, internal program, tool or reference.', icon: 'system' },
@@ -38,6 +39,7 @@ export function AddInfo() {
 
   const entityFor = (k: string): Entity | null => {
     switch (k) {
+      case 'answer':
       case 'workflow':
       case 'system':
       case 'equipment':

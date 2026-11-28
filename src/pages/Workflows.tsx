@@ -11,7 +11,7 @@ import { WorkflowCard } from './Departments'
 
 export function WorkflowsIndex() {
   const atlas = useAtlas()
-  const { canEdit, requestEdit } = useStore()
+  const { canEdit } = useStore()
   const [params, setParams] = useSearchParams()
   const dept = params.get('dept') || 'all'
   const [q, setQ] = useState('')
@@ -39,9 +39,11 @@ export function WorkflowsIndex() {
         title="Every workflow"
         sub="Open any workflow to explore it as an interactive map. Pinch or scroll to zoom, drag to pan, tap a step for the details."
         actions={
-          <button className="btn btn--primary" onClick={() => (canEdit ? setCreating(true) : requestEdit())}>
-            <Icon name="plus" size={16} /> New workflow
-          </button>
+          canEdit && (
+            <button className="btn btn--primary" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={16} /> New workflow
+            </button>
+          )
         }
       />
       <div className="filters">
