@@ -1,6 +1,6 @@
 # Epic Mountain Ops 2.0 — Basecamp proposal
 
-*Written 27 Nov 2026 (which happens to be Black Friday). Approved with the five recommended changes. Phase 0 (privacy) and Phase 1 (shell, home, answers) are implemented; Phases 2–4 are not.*
+*Written 27 Nov 2026 (which happens to be Black Friday). Approved with the five recommended changes. Current status, known limitations and the Phase 2 starting point: §10.*
 
 **In one line:** Keep the existing architecture, which is already the right one: one versioned JSONB entity store with id references, an authorized-source verification rule and a field-guide renderer. Add two content types (`program` and `answer`), work out seasonality from dates instead of storing it, and replace the Command Center with a calm search-first home. Do one thing first, before anything else: make production private. It is publicly readable today.
 
@@ -226,3 +226,60 @@ Each phase is one PR with a preview deployment on the preview database, e2e and 
 - **"Basecamp" as a visible name:** the brief says it is not a separate brand. I suggest it never appears as a label. The new home *is* Basecamp, and the app stays "Epic Mountain Ops".
 - **Three trust states for employees, four underneath:** employees see *Verified*, *Not verified* (observed + unverified, with "first-hand" noted for observed) and *Not current* (outdated, expired or last season). The four authoring statuses stay in Review.
 - **"Department and location applicability":** use free-text locations until a second location is actually entered. Modelling stores now is speculative.
+
+---
+
+## 10. Status — updated 28 Nov 2026
+
+### Phase 0 — privacy and access ✅ shipped ([#4](https://github.com/scottyfncodes/EPICMOUNTAINOPS/pull/4))
+
+- Production is private (`OPS_PRIVATE=1`, and the code fails closed on every Vercel deployment). Every read — content, version history, deleted items, images — needs a key or a read session; every write needs the edit key in a header.
+- Separate credentials: `OPS_EDIT_KEY` (read + write) and `OPS_READ_KEY` (read only). Production's read key is set to a disabled placeholder; coworker sharing is deferred pending company approval.
+- No-store API caching, private image caching, offline copy only on a remembered device, everything cleared on lock; `noindex` everywhere; "unofficial personal reference tool" notice on the lock screen and every page.
+- `npm run test:privacy` probes a deployment read-only (safe against production).
+
+### Phase 1 — shell, home, answers ✅ shipped ([#5](https://github.com/scottyfncodes/EPICMOUNTAINOPS/pull/5)) · accepted pending the owner's production walkthrough
+
+- **Home**: *What do you need?*, a search box that answers as you type (answers first), departments, Explore & learn. The old Command Center dashboard is gone; the route map lives in Explore.
+- **Answers** (`answer` entity type in the existing `entities` table — no schema change): question → trust in words → answer → rules / exclusions / exceptions → next steps (deep-linked field-guide steps) → escalation → related → source. *Say this* only once Verified.
+- **Seed v3**: six answers restating existing Junior Trade field notes / the public program page (five) and illustrative intake (one); none verified. Production confirmed at seed version 3, 6 answers, the 74 earlier items untouched.
+- **Navigation**: Back on every screen (Home from a shared link); Home · Search · Explore always one tap away; owner tools only when editing is unlocked.
+- Verified by 91 unit tests and 189 end-to-end checks locally (148 on the preview deployment, which skips the local-only private-mode suite), plus screenshot review at iPhone SE, iPhone 13 and desktop.
+
+### Known limitations
+
+| Area | Limitation |
+|---|---|
+| Verification of the build | Production screens were not walked through by Claude (no production key, by design); the identical build was tested on the preview against a copy of production data. The owner's walkthrough is the remaining acceptance step. |
+| Visual audit | PIXELCRAFT did not run: its sandbox cannot reach a local server and the static build has no API. Visual review was by screenshots. |
+| Older screens | Explore-side pages (departments in depth, workflows, systems, glossary, Review, Search results) keep their pre-2.0 density and the `OBS`/`UNV` status abbreviations; only the new screens use plain-word trust. |
+| Workflow header | Inside a workflow there is Back and Home but no Search button (space at 320 px); Search is one tap from Home. |
+| Content | Six answers only; ski/snowboard answers are illustrative; nothing is Verified. Retail, Service and Passholder benefits do not exist yet (Phase 4). |
+| Guided paths | No *it depends* branching on answers and no *Promote to answer* from Review yet (Phase 3). Answers without a department are reachable only through Search and *All questions*. |
+| Happening Now | Not on Home until programs exist (Phase 2). |
+| Repository | The GitHub repository is public, and `shared/seed.ts` holds all starter content. Never put real or non-public content in seed files while it is; making it private is the owner's decision. |
+| Credentials | One `OPS_EDIT_KEY` serves Production and Preview; rotating it to a long random value and giving Preview its own is recommended. A remembered edit key lives in the browser's `localStorage` (mitigated by the strict CSP). `Clear-Site-Data` on lock depends on browser support. |
+| Temporary config | A branch-scoped Preview `OPS_EDIT_KEY` and `OPS_READ_KEY` (branch `claude/emo-2-0-proposal-kd4lst`) from Phase 0 testing still exist: the available tooling cannot delete environment variables. Remove both in Vercel → Project → Settings → Environment Variables. They never apply to Production. |
+| Test data | Remote end-to-end runs write `E2E`-tagged records to the preview database (never production). |
+
+### Phase 2 starting point — programs and seasons (not started)
+
+Scope as in §4 and §8: the `program` entity with `terms[]`, a pure `lifecycle(program, today)` in `shared/` (America/Denver calendar dates, "today" from the payload's `serverTime`), Happening Now on Home, a program screen with history and season compare, Review → *Season prep*, and weakest-link trust for answers that rely on a program term.
+
+Where it plugs in:
+
+| Need | Existing place |
+|---|---|
+| Type, validation, integrity | `shared/types.ts`, `shared/validate.ts` (follow `Answer` / `validateAnswer`) |
+| Starter content | `shared/seed.ts` → seed v4 via `SEED_UPDATES` (illustrative, never Verified) |
+| Happening Now | `src/pages/Home.tsx`, between the search box and Departments |
+| Trust wording | `src/components/Trust.tsx` (`trustOf` / `TrustStrip` take a status; pass the effective one) |
+| Search | `src/lib/search.ts` (`buildDocs`, `KIND_WEIGHT`) |
+| Editing | `SCHEMAS` + `blankEntity` in `src/components/Forms.tsx`; *Add* in `src/pages/AddInfo.tsx` |
+| Season prep | `src/pages/Review.tsx` |
+
+Decisions to settle before Phase 2 begins:
+
+1. Which programs to model first, and from which **public** sources (only claims a linked official public page explicitly supports may be Verified).
+2. Default review lead time (proposed 30 days) and the *upcoming* window (proposed 14 days).
+3. Whether terms may be Verified against a public page alone, or also need first-hand confirmation.
