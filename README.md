@@ -22,9 +22,10 @@ EMO 2.0 is underway. **Phase 0** (privacy and access) and **Phase 1** (calm home
 | **Systems & programs** `/systems`, `/equipment` | Searchable directory; each entry lists every workflow *and individual step* that references it. |
 | **Glossary** `/glossary` | A–Z, searchable; terms are auto-linked wherever they appear. |
 | **Search** `/search` | Prefix + fuzzy search across answers, departments, workflows, every step, systems, equipment, glossary and notes. Answers rank first. |
+| **Toolkit** `/toolkit` | The JR Trades Toolkit: a trade quote builder (equipment, trade-in credits, running total, two-option comparison), **Show Parent** (a clean customer-facing estimate), **Product lookup** `/toolkit/products` and the **Trade-in policy** `/toolkit/policy`. See below. |
 | **Review** `/review` · **Add** `/add` | Owner tools: open questions, verification, sources, integrity; capture an answer, workflow, step, system, term, screenshot, observation or question. |
 
-**Getting around.** Home · Search · Explore are always one tap away (bottom bar on phones, left rail on desktop); every screen below Home has **Back** (or Home, from a shared link). Owner tools — the top-bar Review / Add / lock, *Edit*, *New…* and capture buttons — appear only once editing is unlocked; readers never see them.
+**Getting around.** Home · Search · Toolkit · Explore are always one tap away (bottom bar on phones, left rail on desktop); every screen below Home has **Back** (or Home, from a shared link). Owner tools — the top-bar Review / Add / lock, *Edit*, *New…* and capture buttons — appear only once editing is unlocked; readers never see them.
 
 ## Junior Trade (employee field notes)
 
@@ -37,6 +38,17 @@ EMO 2.0 is underway. **Phase 0** (privacy and access) and **Phase 1** (calm home
 - Unknown systems are named *pending identification*, and every open point (pricing, trade-in terms, ASTM procedure, check-in system, iPad app…) is queued in **Review**.
 
 Any workflow can use the same building blocks: a step's **Stage**, **Safety-critical** flag, **Tips & labelled notes**, and a hand-off's **Show inline** option are all in the step editor.
+
+## JR Trades Toolkit (sales floor)
+
+A point-of-sale *companion* for Junior Trade conversations — not a POS, checkout or inventory system. Plan: [`docs/proposals/jr-trades-toolkit.md`](docs/proposals/jr-trades-toolkit.md).
+
+- **Trade quote** `/toolkit`: add replacement equipment from the catalog (search, one tap) or by hand (category · new/used · price), add trade-ins, and see subtotal, credits and the estimated total update instantly in a sticky bar. Works from day one with an empty catalog. Add a second option (starts as a copy, e.g. *Budget* vs *Upgrade*); trade-ins apply to both.
+- **Trade-in credit** is calculated only where the policy covers it: equipment originally bought **new from us**, in a configured age tier (default *Years 1–2* 50%, *Year 3* 40% of the original price). Bought used, bought elsewhere, older, unknown age or no original price → **unresolved**, flagged for a **verified credit** entered by hand. Verified credits above the best tier, above the original price, or without an original price to compare are flagged. Credits beyond an option's equipment total are flagged and the total stops at $0.00. Catalog prices last checked more than 30 days ago are flagged.
+- **Show Parent**: a full-screen paper estimate — equipment and prices, subtotal, each credit, total savings, estimated out-of-pocket **before tax**, side by side for two options. No SKUs, flags, dates, policy or editing controls; labelled *Unofficial estimate, before tax*. A local presentation mode: no URL, nothing to share.
+- **Product lookup** `/toolkit/products` (owner only): brand, model, category, SKU, new/used, size, price, last-verified date; search as you type; add/edit; **CSV import** with a preview (rows matching an existing SKU — or brand + model — with the same condition and size update it) and CSV export.
+- **Trade-in policy** `/toolkit/policy`: the tiers in plain words; the owner edits or resets them.
+- **Privacy**: the catalog lives in its own `products` table, never in `/api/content`, and **only the owner** (passkey session or edit key) can read or write it — even if the atlas is ever made public or a read key is shared. Quotes are never sent to the server: the quote in progress is kept on the device (`localStorage` on a remembered/passkey device, otherwise this tab only) and sign-out removes it. No customer details are collected. No product data or prices are in the repository.
 
 ## Knowledge management
 
@@ -71,7 +83,8 @@ src/            React 19 + Vite SPA (react-router data router)
   components/   Shell, schema-driven forms, sheets, images, UI primitives
 api/            Vercel serverless functions (plain Node req/res)
 server/core.ts  Postgres access, migrations, first-run seeding, auth, validation
-shared/         Content model types, integrity rules (validate.ts) + illustrative seed
+  toolkit/      JR Trades Toolkit screens: quote builder, sheets, Parent View, products, policy
+shared/         Content model types, integrity rules (validate.ts), illustrative seed, toolkit arithmetic (toolkit.ts)
 tests/unit      Vitest — validation, verification rules, relationships, search, layout
 tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro Max + desktop)
 ```
@@ -101,7 +114,7 @@ tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro 
 - **Nothing cached where it shouldn't be**: API responses are `Cache-Control: private, no-store`. Images are `private` (this browser only, never a CDN) for a day. The offline copy of the content is written to `localStorage` only on a remembered or passkey-signed-in device. There is no service worker.
 - **Not indexed**: `X-Robots-Tag: noindex, nofollow, noarchive` on every response plus a robots meta tag.
 - **No credentials in URLs, logs or bundles**: keys travel only in a header or a POST body; server logs record only 5xx errors (never headers or bodies); the client bundle contains no environment values.
-- Passkeys, the session secret and the setup-link hash live in the existing `app_meta` table (no schema change).
+- Passkeys, the session secret, the setup-link hash and the trade-in policy live in the existing `app_meta` table. The toolkit's product catalog is the `products` table (created by the idempotent migrations).
 
 **Security headers** (vercel.json): CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`.
 

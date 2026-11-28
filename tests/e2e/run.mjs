@@ -193,7 +193,7 @@ async function apiSuite(base) {
   ok('non-image uploads refused', [400, 415].includes((await api(base, '/api/images', jsonPost({ dataUrl: 'data:text/html;base64,PGgxPg==' }))).status))
 }
 
-const ROUTES = ['/', '/answers', '/answers/ans-jrt-out-of-stock', '/answers/ans-ski-where-to-start', '/explore', '/search?q=trade', '/?q=out%20of%20stock', '/departments', '/departments/dept-ski', '/workflows', '/workflows/wf-ski-intake', '/workflows/wf-ski-intake?node=info', '/workflows/wf-ski-intake?view=guide', '/systems', '/systems/sys-reservations', '/equipment', '/glossary', '/glossary/gl-din', '/review', '/review/gaps', '/review/integrity', '/search?q=boot', '/add', '/departments/dept-jr-trades', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/workflows/wf-jrt-out-of-stock', '/review/sources', '/glossary/gl-astm']
+const ROUTES = ['/', '/toolkit', '/toolkit/products', '/toolkit/policy', '/answers', '/answers/ans-jrt-out-of-stock', '/answers/ans-ski-where-to-start', '/explore', '/search?q=trade', '/?q=out%20of%20stock', '/departments', '/departments/dept-ski', '/workflows', '/workflows/wf-ski-intake', '/workflows/wf-ski-intake?node=info', '/workflows/wf-ski-intake?view=guide', '/systems', '/systems/sys-reservations', '/equipment', '/glossary', '/glossary/gl-din', '/review', '/review/gaps', '/review/integrity', '/search?q=boot', '/add', '/departments/dept-jr-trades', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/workflows/wf-jrt-out-of-stock', '/review/sources', '/glossary/gl-astm']
 
 async function layoutSuite(browser, base) {
   current = 'iPhone layouts'
@@ -574,7 +574,7 @@ async function guideSuite(browser, base) {
   ok('every department is one tap from home', (await page.locator('.page--home .pick', { hasText: depts[0].title }).count()) === 1 && (await page.locator('section[aria-labelledby="h-depts"] .pick').count()) === depts.length)
   ok('explore & learn is offered, below departments', (await page.locator('section[aria-labelledby="h-explore"] .pick').count()) >= 3)
   const nav = await page.locator('.rail .rail__item').allInnerTexts()
-  ok('persistent nav: Home · Search · Explore', nav.map((t) => t.trim()).join() === 'Home,Search,Explore', nav.join())
+  ok('persistent nav: Home · Search · Toolkit · Explore', nav.map((t) => t.trim()).join() === 'Home,Search,Toolkit,Explore', nav.join())
   ok('reader sees no owner tools', (await page.locator('.topbar__actions, button[aria-label="Capture information"]').count()) === 0)
   const tiny = await page.evaluate(() => [...document.querySelectorAll('.pick, .rail__item, .backbtn, .searchbar--home input')].filter((el) => el.getBoundingClientRect().height < 44).length)
   ok('every target on home is ≥ 44px tall', tiny === 0, String(tiny))
@@ -647,11 +647,11 @@ async function guideSuite(browser, base) {
   ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
   await ctx.close()
 
-  // Desktop: the same three destinations as a left rail.
+  // Desktop: the same four destinations as a left rail.
   const dk = await newPage(browser, { width: 1280, height: 800 }, base)
   await dk.page.goto(base + '/', { waitUntil: 'networkidle' })
   const xs = await dk.page.locator('.rail .rail__item').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
-  ok('desktop: navigation is a vertical left rail', xs.length === 3 && new Set(xs).size === 1, xs.join())
+  ok('desktop: navigation is a vertical left rail', xs.length === 4 && new Set(xs).size === 1, xs.join())
   await dk.ctx.close()
 
   // Editors: owner tools appear, answers are editable and creatable.
@@ -682,7 +682,7 @@ async function a11ySuite(browser, base) {
   const axe = require('axe-core').source
   // The app's CSP (correctly) blocks injected inline scripts; only this audit context bypasses it.
   const { ctx, page } = await newPage(browser, 'iPhone 14 Pro', base, { bypassCSP: true })
-  for (const r of ['/', '/?q=trade', '/answers', '/answers/ans-jrt-out-of-stock', '/answers/ans-ski-where-to-start', '/explore', '/departments', '/departments/dept-jr-trades', '/workflows', '/workflows/wf-ski-intake?node=has-res', '/workflows/wf-ski-intake?view=guide', '/systems/sys-rental-record', '/glossary', '/review', '/search?q=bsl', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/review/sources']) {
+  for (const r of ['/', '/?q=trade', '/answers', '/answers/ans-jrt-out-of-stock', '/answers/ans-ski-where-to-start', '/explore', '/departments', '/departments/dept-jr-trades', '/workflows', '/workflows/wf-ski-intake?node=has-res', '/workflows/wf-ski-intake?view=guide', '/systems/sys-rental-record', '/glossary', '/review', '/search?q=bsl', '/workflows/wf-jrt-fitting', '/workflows/wf-jrt-fitting?view=map&node=astm', '/review/sources', '/toolkit', '/toolkit/products', '/toolkit/policy']) {
     await page.goto(base + r, { waitUntil: 'networkidle' })
     await page.waitForTimeout(500)
     await page.addScriptTag({ content: axe })
@@ -975,6 +975,113 @@ async function passkeySuite(browser) {
   }
 }
 
+
+/** axe-core on the page as it stands (the context must be opened with bypassCSP). */
+async function a11yCheck(page, label) {
+  await page.addScriptTag({ content: require('axe-core').source })
+  const res = await page.evaluate(async () => {
+    const r = await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] })
+    return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} (${v.nodes.length})`)
+  })
+  ok(`${label}: no serious/critical WCAG A/AA violations`, res.length === 0, res.join(', '))
+}
+
+async function toolkitSuite(browser, base) {
+  current = 'JR Trades toolkit'
+  console.log('\n' + current)
+  // The catalog is owner-only; nothing anonymous or read-only reaches it.
+  ok('catalog refused without the owner', (await api(base, '/api/products')).status === 401)
+  if (READ_KEY) ok('catalog refused to the read key', (await api(base, '/api/products', { headers: { 'x-ops-key': READ_KEY } })).status === 401)
+
+  const { ctx, page, errors } = await newPage(browser, 'iPhone SE', base, { bypassCSP: true })
+  try {
+    await page.goto(base + '/toolkit', { waitUntil: 'networkidle' })
+    ok('Toolkit is one tap away in the bottom bar', await page.locator('.rail__item', { hasText: 'Toolkit' }).isVisible())
+    ok('an empty quote shows no total bar', (await page.locator('.tk-bar').count()) === 0)
+    const addLine = async (cat, cond, price, name) => {
+      await page.getByRole('button', { name: 'Add equipment' }).tap()
+      await page.locator('.tk-pick__opt', { hasText: new RegExp(`^${cat}$`) }).first().tap()
+      await page.locator('.tk-pick__opt', { hasText: new RegExp(`^${cond}$`) }).tap()
+      await page.locator('#line-price').fill(price)
+      if (name) await page.locator('#line-name').fill(name)
+      await page.locator('.tk-sheet__foot .btn--primary').tap()
+    }
+    // The example quote, entered by hand — no catalog needed.
+    await addLine('Ski boots', 'Used', '50')
+    await addLine('Skis', 'New', '195', 'Salomon QST skis')
+    await page.getByRole('button', { name: 'Add a trade-in' }).tap()
+    await page.locator('.tk-pick__opt', { hasText: /^Ski boots$/ }).first().tap()
+    await page.locator('.tk-pick__opt', { hasText: 'New from us' }).tap()
+    await page.locator('.tk-pick__opt', { hasText: 'Years 1–2' }).tap()
+    await page.locator('#trade-original').fill('60')
+    ok('policy credit is calculated live (50% of $60)', (await page.locator('.tk-credit__amt').innerText()) === '−$30.00')
+    await page.locator('.tk-sheet__foot .btn--primary').tap()
+    await page.getByRole('button', { name: 'Add a trade-in' }).tap()
+    await page.locator('.tk-pick__opt', { hasText: /^Skis$/ }).first().tap()
+    await page.locator('.tk-pick__opt', { hasText: 'Elsewhere' }).tap()
+    await page.locator('#trade-original').fill('100')
+    ok('unknown eligibility is flagged, not guessed', (await page.locator('.tk-credit--unresolved').count()) === 1)
+    await page.getByRole('button', { name: 'Enter a verified credit' }).tap()
+    await page.locator('#trade-manual').fill('50')
+    await page.locator('.tk-sheet__foot .btn--primary').tap()
+    ok('example quote totals $165.00', (await page.getByTestId('quote-total').innerText()) === '$165.00')
+    const sub = await page.locator('.tk-bar__sub').innerText()
+    ok('subtotal $245.00 and credits $80.00 shown', sub.includes('$245.00') && sub.includes('$80.00'), sub)
+    ok('no horizontal scroll at 320 px', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+
+    // Survives a reload mid-conversation.
+    await page.reload({ waitUntil: 'networkidle' })
+    ok('the quote survives a reload', (await page.getByTestId('quote-total').innerText()) === '$165.00')
+
+    // Parent View: clean, no editing controls, no internal detail.
+    await page.getByRole('button', { name: 'Show Parent' }).tap()
+    await page.locator('.pv').waitFor()
+    ok('Parent View shows the estimated out-of-pocket', (await page.getByTestId('parent-total').innerText()) === '$165.00')
+    const pvText = await page.locator('.pv').innerText()
+    ok('Parent View is labelled an unofficial estimate before tax', /Unofficial estimate, before tax/.test(pvText))
+    ok('Parent View hides internal detail', !/Verified credit|50% of|Catalog|Needs a verified|Years 1–2/.test(pvText))
+    ok('Parent View has no editing controls', (await page.locator('.pv .tk-add, .pv .tk-line, .pv input').count()) === 0)
+    ok('Parent View is not a URL', new URL(page.url()).pathname === '/toolkit' && !new URL(page.url()).search)
+    await page.getByRole('button', { name: 'Edit quote' }).tap()
+    ok('Edit quote returns to the builder', (await page.locator('.pv').count()) === 0 && (await page.locator('.tk-bar').isVisible()))
+
+    // Two packages: trade-ins carry over.
+    await page.getByRole('button', { name: /Compare a second package/ }).tap()
+    await page.locator('.tk-line', { hasText: 'Salomon' }).tap()
+    await page.locator('#line-price').fill('275')
+    await page.locator('.tk-sheet__foot .btn--primary').tap()
+    const opts = await page.locator('.tk-option__total').allInnerTexts()
+    ok('two options keep the trade-in credits', opts.join() === '$165.00,$245.00', opts.join())
+    await page.getByRole('button', { name: 'Show Parent' }).tap()
+    ok('Parent View compares both options', (await page.locator('.pv-card').count()) === 2 && /is \$80\.00 more/.test(await page.locator('.pv-compare').innerText()))
+    await a11yCheck(page, 'Parent View')
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('dialog').getByRole('button', { name: 'New quote' }).tap()
+    ok('New quote starts fresh', (await page.locator('.pv').count()) === 0 && (await page.locator('.tk-bar').count()) === 0)
+    await a11yCheck(page, 'Quote builder')
+    ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
+  } finally {
+    await ctx.close()
+  }
+
+  // Owner: catalog import → product picked into a quote in one tap.
+  const own = await newPage(browser, 'iPhone 14 Pro', base)
+  try {
+    const imp = await api(base, '/api/products', jsonPost({ import: [{ brand: RUN_TAG, model: 'Test Ski', category: 'Skis', condition: 'new', size: '130', priceCents: 12345 }] }))
+    ok('owner can import products', imp.status === 200 && imp.body.added + imp.body.updated === 1)
+    await unlockByStorage(own.page, base)
+    await own.page.goto(base + '/toolkit/products', { waitUntil: 'networkidle' })
+    await own.page.locator('input[aria-label="Search products"]').fill(RUN_TAG)
+    ok('product lookup finds it as you type', (await own.page.locator('.tk-prod', { hasText: 'Test Ski' }).count()) === 1)
+    await own.page.locator('.tk-prod__add').first().tap()
+    await own.page.goto(base + '/toolkit', { waitUntil: 'networkidle' })
+    ok('one tap puts a catalog product into the quote', (await own.page.getByTestId('quote-total').innerText()) === '$123.45')
+    ok('no console errors (owner)', own.errors.length === 0, own.errors.slice(0, 3).join(' | '))
+  } finally {
+    await own.ctx.close()
+  }
+}
+
 async function main() {
   const browser = await chromium.launch()
   let srv = null
@@ -994,6 +1101,7 @@ async function main() {
     await reviewSuite(browser, base)
     await desktopSuite(browser, base)
     await a11ySuite(browser, base)
+    await toolkitSuite(browser, base)
     if (!REMOTE) await privateSuite(browser)
     if (!REMOTE) await passkeySuite(browser)
     else console.log('\nPrivate mode: skipped against a deployment (needs a server started with OPS_PRIVATE=1) — run locally.')

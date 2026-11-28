@@ -28,7 +28,7 @@ const get = (path, headers = {}, base = BASE) => fetch(base + path, { headers, r
 const post = (path, body, headers = {}) =>
   fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'manual' })
 
-const PROTECTED = ['/api/content', '/api/versions?id=wf-jrt-fitting', '/api/entities?deleted=1', '/api/images?id=missing']
+const PROTECTED = ['/api/content', '/api/versions?id=wf-jrt-fitting', '/api/entities?deleted=1', '/api/images?id=missing', '/api/products', '/api/trade-policy']
 /** Strings that only exist in the content, never in the app shell. */
 const CONTENT_MARKERS = ['Out of stock: options for the family', 'Employee field notes', 'ASTM authorization & signature record']
 
@@ -51,6 +51,7 @@ ok('server reports private mode', auth.private === true)
 const health = await (await get('/api/health')).json()
 ok('health reveals no content', Object.keys(health).sort().join() === 'editingConfigured,ok,private')
 ok('anonymous write refused', (await post('/api/entities', { entity: {} })).status === 401)
+ok('anonymous catalog write refused', (await post('/api/products', { import: [] })).status === 401)
 
 const page = await get('/')
 const html = await page.text()
@@ -81,6 +82,7 @@ if (READ_KEY) {
   ok('content is not cacheable', /no-store/.test(r.headers.get('cache-control') || ''))
   ok('reads history', (await get('/api/versions?id=wf-jrt-fitting', h)).status === 200)
   ok('cannot save', (await post('/api/entities', { entity: {} }, h)).status === 401)
+  ok('cannot read the product catalog (owner only)', (await get('/api/products', h)).status === 401)
   ok('cannot delete', (await fetch(BASE + '/api/entities?id=does-not-exist', { method: 'DELETE', headers: h })).status === 401)
   ok('cannot upload', (await post('/api/images', {}, h)).status === 401)
   ok('cannot caption', (await fetch(BASE + '/api/images', { method: 'PATCH', headers: { ...h, 'Content-Type': 'application/json' }, body: '{}' })).status === 401)

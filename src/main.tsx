@@ -11,6 +11,9 @@ import { DepartmentHub, DepartmentsIndex } from './pages/Departments'
 import { NotFound } from './pages/NotFound'
 import { EquipmentDetail, GlossaryDetail, GlossaryIndex, SystemDetail, SystemsIndex } from './pages/Reference'
 import { WorkflowsIndex } from './pages/Workflows'
+import { PolicyPage } from './toolkit/Policy'
+import { ProductsPage } from './toolkit/Products'
+import { QuoteBuilder } from './toolkit/QuoteBuilder'
 import './styles/app.css'
 import './styles/explorer.css'
 import './styles/capture.css'
@@ -18,6 +21,7 @@ import './styles/review.css'
 import './styles/atlas.css'
 import './styles/stages.css'
 import './styles/guide.css'
+import './styles/toolkit.css'
 
 // Heavier, less-visited screens load on demand.
 const WorkflowExplorer = lazy(() => import('./explorer/Explorer').then((m) => ({ default: m.WorkflowExplorer })))
@@ -88,6 +92,9 @@ const router = createBrowserRouter([
       { path: '/add', element: <AddInfo /> },
       { path: '/add/:kind', element: <AddInfo /> },
       { path: '/search', element: <SearchPage /> },
+      { path: '/toolkit', element: <QuoteBuilder /> },
+      { path: '/toolkit/products', element: <ProductsPage /> },
+      { path: '/toolkit/policy', element: <PolicyPage /> },
       { path: '*', element: <NotFound /> },
     ],
   },

@@ -159,6 +159,8 @@ interface Toast {
 
 interface StoreValue {
   state: LoadState
+  /** Increments on every sign-out on this device. */
+  lockCount: number
   error?: string
   offline: boolean
   atlas: Atlas
@@ -236,12 +238,22 @@ function writeCache(p: ContentPayload) {
     /* quota or private mode — the server is the source of truth anyway */
   }
 }
-/** Removes everything this device holds about a private atlas. */
+/** May this device keep protected data in persistent storage? (Remembered or passkey-signed-in.) */
+export const deviceIsTrusted = isTrusted
+
+/** Toolkit copies on this device: the quote in progress, the catalog, the policy. */
+export const TOOLKIT_KEYS = ['ops.quote.v1', 'ops.catalog.v1', 'ops.policy.v1']
+
+/** Removes everything this device holds about a private atlas (and any toolkit copy). */
 function clearDeviceCopy() {
   try {
     localStorage.removeItem(CACHE_KEY)
     localStorage.removeItem(RECENT_STORAGE)
     localStorage.removeItem(TRUSTED_KEY)
+    for (const k of TOOLKIT_KEYS) {
+      localStorage.removeItem(k)
+      sessionStorage.removeItem(k)
+    }
   } catch {
     /* ignore */
   }
@@ -268,6 +280,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [isPrivate, setIsPrivate] = useState(Boolean(cached.current?.private))
   const [owner, setOwner] = useState(false)
   const [passkeysReady, setPasskeysReady] = useState<boolean | null>(null)
+  /** Bumped on every sign-out, so in-memory toolkit state is dropped too. */
+  const [lockCount, setLockCount] = useState(0)
   // A setup link carries its one-time token in the URL fragment (never sent to the server or logged).
   // Read it once and remove it from the address bar and history straight away.
   const [enrollToken, setEnrollToken] = useState<string | null>(takeEnrollToken)
@@ -422,6 +436,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value: StoreValue = {
     state,
+    lockCount,
     owner,
     passkeysReady,
     enrollToken,
@@ -438,6 +453,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setOwner(false)
       // Wait for the server to drop the session cookies, so nothing after this can still be signed in.
       await api.lockSession().catch(() => {})
+      try {
+        for (const k of TOOLKIT_KEYS) {
+          localStorage.removeItem(k)
+          sessionStorage.removeItem(k)
+        }
+      } catch {
+        /* ignore */
+      }
+      setLockCount((n) => n + 1)
       if (isPrivate) {
         // A private atlas must not stay readable on a locked device.
         clearDeviceCopy()

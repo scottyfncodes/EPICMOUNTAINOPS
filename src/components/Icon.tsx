@@ -43,6 +43,13 @@ const PATHS: Record<string, string> = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   inbox: 'M3.5 13.5 6 5h12l2.5 8.5V19h-17zM3.5 13.5h5l1 2.5h5l1-2.5h5',
   key: 'M14.5 13.5a5 5 0 1 0-4-4L3.5 16.5V20H7v-2h2v-2h2l1.5-1.5',
+  calc: 'M6 3.5h12v17H6zM8.75 6.5h6.5v3h-6.5zM9 13h.01M12 13h.01M15 13h.01M9 16.75h.01M12 16.75h.01M15 16.75h.01',
+  tag: 'M3.5 12.6V4.5h8.1l8.9 8.9-8.1 8.1zM8 8.5h.01',
+  upload: 'M12 15.5V4M7.5 8.5 12 4l4.5 4.5M4.5 15v4.5h15V15',
+  download: 'M12 4v11.5M7.5 11 12 15.5l4.5-4.5M4.5 15v4.5h15V15',
+  swap: 'M7 4 3.5 7.5 7 11M3.5 7.5h13M17 13l3.5 3.5L17 20M20.5 16.5h-13',
+  present: 'M3.5 5h17v11h-17zM12 16v3.5M8 20h8M8 12.5l2.5-3 2 2 3.5-4',
+  percent: 'M18.5 5.5l-13 13M7.5 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM16.5 18.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
 }
 
 export type IconName = keyof typeof PATHS
