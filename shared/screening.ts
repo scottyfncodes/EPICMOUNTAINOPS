@@ -8,7 +8,7 @@
  * authorized source is AMBER, and a binding that isn't in the reference is
  * never treated as non-indemnified.
  */
-import { localToday, parseCsv } from './toolkit'
+import { localToday, parseCsv } from './toolkit.js'
 
 export class ScreeningError extends Error {}
 
