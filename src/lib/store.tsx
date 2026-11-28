@@ -11,9 +11,11 @@ import type {
   Note,
   Source,
   Answer,
+  Program,
   System,
   Workflow,
 } from '../../shared/types'
+import { denverDate } from '../../shared/programs'
 import { api, ApiError, currentKey, passkeyRegister, passkeySignIn, setKey } from './api'
 
 /* ------------------------------------------------------------------ */
@@ -28,6 +30,7 @@ type ByType = {
   note: Note
   source: Source
   answer: Answer
+  program: Program
 }
 
 export interface NodeRef {
@@ -158,6 +161,8 @@ interface Toast {
 }
 
 interface StoreValue {
+  /** Today's date in Colorado (YYYY-MM-DD), from the server's clock — not the phone's. */
+  today: string
   state: LoadState
   /** Increments on every sign-out on this device. */
   lockCount: number
@@ -282,6 +287,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [passkeysReady, setPasskeysReady] = useState<boolean | null>(null)
   /** Bumped on every sign-out, so in-memory toolkit state is dropped too. */
   const [lockCount, setLockCount] = useState(0)
+  /** Server clock minus device clock, so a wrong phone clock can't start or end a promotion. */
+  const [clockOffset, setClockOffset] = useState(0)
   // A setup link carries its one-time token in the URL fragment (never sent to the server or logged).
   // Read it once and remove it from the address bar and history straight away.
   const [enrollToken, setEnrollToken] = useState<string | null>(takeEnrollToken)
@@ -307,6 +314,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const payload = await api.content()
       setEntities(payload.entities)
       setImages(payload.images)
+      const server = Date.parse(payload.serverTime)
+      if (Number.isFinite(server)) setClockOffset(server - Date.now())
       setCanEdit(payload.editable)
       setOwner(Boolean(payload.owner))
       setIsPrivate(Boolean(payload.private))
@@ -472,6 +481,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toast('Signed out on this device', 'info')
     },
     isPrivate,
+    today: denverDate(new Date(Date.now() + clockOffset)),
     save,
     remove,
     addImage: (meta) => setImages((list) => (list.some((i) => i.id === meta.id) ? list : [meta, ...list])),
@@ -511,6 +521,7 @@ export function useStore() {
 }
 
 export const useAtlas = () => useStore().atlas
+export const useToday = () => useStore().today
 
 /* ------------------------------------------------------------------ */
 /* Recently viewed (per device convenience only)                      */

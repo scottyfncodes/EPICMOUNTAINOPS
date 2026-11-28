@@ -7,8 +7,11 @@ import { Emblem, emblemFor } from '../components/ui'
 import { hrefFor } from '../lib/meta'
 import { buildIndex, runSearch } from '../lib/search'
 import { useAtlas } from '../lib/store'
+import { HappeningNow } from './Programs'
 
 const SHOWN = 6
+/** Departments without drawn emblems get a plain icon that says what they do. */
+const CODE_ICON: Record<string, string> = { SVC: 'wrench', BKE: 'bike' }
 
 /**
  * Home: one question, one search box, where you work, and a quiet way into
@@ -43,11 +46,12 @@ export function Home() {
       to: hrefFor(d),
       title: d.title,
       detail: n ? `${n} common question${n === 1 ? '' : 's'}` : d.tagline,
-      lead: emblemFor(d) ? <Emblem dept={d} size={30} /> : <Icon name="peaks" />,
+      lead: emblemFor(d) ? <Emblem dept={d} size={30} /> : <Icon name={CODE_ICON[d.code] || 'peaks'} />,
     }
   })
 
   const explore: Choice[] = [
+    { key: 'programs', to: '/programs', title: 'Programs & seasons', detail: 'What’s running, what’s next, and past seasons', lead: <Icon name="calendar" /> },
     { key: 'questions', to: '/answers', title: 'All questions', detail: 'Every standard answer, by department', lead: <Icon name="question" /> },
     { key: 'workflows', to: '/workflows', title: 'Workflow maps', detail: 'Each procedure as a map or a step-by-step guide', lead: <Icon name="flow" /> },
     { key: 'systems', to: '/systems', title: 'Systems & equipment', detail: 'What each system is for, and where it’s used', lead: <Icon name="system" /> },
@@ -118,6 +122,7 @@ export function Home() {
         </section>
       ) : (
         <>
+          <HappeningNow />
           <section className="homesec" aria-labelledby="h-depts">
             <h2 id="h-depts" className="homehead">
               Departments

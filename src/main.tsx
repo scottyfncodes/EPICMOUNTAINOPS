@@ -9,6 +9,7 @@ import { AnswerPage, AnswersIndex } from './pages/Answer'
 import { Explore } from './pages/Explore'
 import { DepartmentHub, DepartmentsIndex } from './pages/Departments'
 import { NotFound } from './pages/NotFound'
+import { ProgramPage, ProgramsIndex } from './pages/Programs'
 import { EquipmentDetail, GlossaryDetail, GlossaryIndex, SystemDetail, SystemsIndex } from './pages/Reference'
 import { WorkflowsIndex } from './pages/Workflows'
 import { PolicyPage } from './toolkit/Policy'
@@ -27,6 +28,7 @@ import './styles/stages.css'
 import './styles/guide.css'
 import './styles/toolkit.css'
 import './styles/screening.css'
+import './styles/programs.css'
 
 // Heavier, less-visited screens load on demand.
 const WorkflowExplorer = lazy(() => import('./explorer/Explorer').then((m) => ({ default: m.WorkflowExplorer })))
@@ -77,6 +79,8 @@ const router = createBrowserRouter([
       { path: '/', element: <Home /> },
       { path: '/answers', element: <AnswersIndex /> },
       { path: '/answers/:id', element: <AnswerPage /> },
+      { path: '/programs', element: <ProgramsIndex /> },
+      { path: '/programs/:id', element: <ProgramPage /> },
       { path: '/explore', element: <Explore /> },
       { path: '/departments', element: <DepartmentsIndex /> },
       { path: '/departments/:id', element: <DepartmentHub /> },
@@ -93,6 +97,7 @@ const router = createBrowserRouter([
       { path: '/review/sources', element: <Review /> },
       { path: '/review/gaps', element: <Review /> },
       { path: '/review/deleted', element: <Review /> },
+      { path: '/review/season', element: <Review /> },
       { path: '/review/integrity', element: <Review /> },
       { path: '/add', element: <AddInfo /> },
       { path: '/add/:kind', element: <AddInfo /> },

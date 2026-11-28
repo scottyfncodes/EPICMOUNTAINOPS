@@ -8,7 +8,9 @@ import { trustOf, TrustBadge, TrustStrip } from '../components/Trust'
 import { Emblem, RefChip, RichText } from '../components/ui'
 import { useCaptureTarget } from '../lib/capture'
 import { fmtDate, hrefFor } from '../lib/meta'
+import { useAnswerStatus } from '../lib/programs'
 import { pushRecent, useAtlas, useStore } from '../lib/store'
+import type { Program } from '../../shared/types'
 import { NotFound } from './NotFound'
 
 /** A titled block of the answer screen; renders nothing when it has nothing to say. */
@@ -63,6 +65,7 @@ export function AnswerPage() {
   const atlas = useAtlas()
   const { canEdit } = useStore()
   const a = atlas.get<Answer>(id)
+  const statusOf = useAnswerStatus()
   useEffect(() => {
     if (a) pushRecent({ type: 'answer', id: a.id })
   }, [a?.id])
@@ -76,7 +79,13 @@ export function AnswerPage() {
     .list('answer')
     .filter((o) => o.id !== a.id && o.departmentIds.some((d) => a.departmentIds.includes(d)))
     .slice(0, 3)
-  const verified = a.status === 'verified'
+  const shown = statusOf(a)
+  const verified = shown === 'verified'
+  const programs = (a.programIds || []).map((p) => atlas.get<Program>(p)).filter((p): p is Program => p?.type === 'program')
+  const why =
+    shown !== a.status
+      ? `Relies on ${programs.map((p) => p.title).join(' and ')}, whose current terms ${shown === 'outdated' ? 'have ended' : 'aren’t verified'} — so this answer isn’t either.`
+      : undefined
 
   return (
     <article className="page page--answer">
@@ -91,7 +100,7 @@ export function AnswerPage() {
         </nav>
       )}
       <h1 className="answer__q">{a.title}</h1>
-      <TrustStrip entity={a} />
+      <TrustStrip entity={a} status={shown} why={why} />
 
       <div className="answer__a">
         <RichText text={a.answer} />
@@ -135,6 +144,16 @@ export function AnswerPage() {
         <RichText text={a.escalation?.trim() || 'Ask a lead or the manager on shift. Don’t guess on policy or prices.'} />
       </Block>
 
+      {programs.length > 0 && (
+        <Block title="Program">
+          <ChoiceList
+            className="picklist--compact"
+            label="Programs this relies on"
+            items={programs.map((p) => ({ key: p.id, to: hrefFor(p), title: p.title, detail: 'Current terms, dates and past seasons', lead: <Icon name={p.kind === 'promotion' ? 'tag' : 'calendar'} size={18} /> }))}
+          />
+        </Block>
+      )}
+
       {(related.length > 0 || more.length > 0) && (
         <Block title="Related">
           {related.length > 0 && (
@@ -147,7 +166,7 @@ export function AnswerPage() {
           <ChoiceList
             className="picklist--compact"
             label="More questions"
-            items={more.map((o) => ({ key: o.id, to: hrefFor(o), title: o.title, detail: <TrustBadge status={o.status} />, lead: <Icon name="question" size={18} /> }))}
+            items={more.map((o) => ({ key: o.id, to: hrefFor(o), title: o.title, detail: <TrustBadge status={statusOf(o)} />, lead: <Icon name="question" size={18} /> }))}
           />
         </Block>
       )}
@@ -156,7 +175,7 @@ export function AnswerPage() {
         <dl className="provenance">
           <div>
             <dt>Status</dt>
-            <dd>{trustOf(a.status, a.lastVerifiedAt).label}</dd>
+            <dd>{trustOf(shown, a.lastVerifiedAt).label}</dd>
           </div>
           <div>
             <dt>Last verified</dt>
@@ -215,7 +234,8 @@ function SourceChip({ id }: { id: string }) {
 export function AnswersIndex() {
   const atlas = useAtlas()
   const answers = atlas.list('answer')
-  const row = (o: Answer): Choice => ({ key: o.id, to: hrefFor(o), title: o.title, detail: <TrustBadge status={o.status} />, lead: <Icon name="question" size={18} /> })
+  const statusOf = useAnswerStatus()
+  const row = (o: Answer): Choice => ({ key: o.id, to: hrefFor(o), title: o.title, detail: <TrustBadge status={statusOf(o)} />, lead: <Icon name="question" size={18} /> })
   const groups = atlas.departments
     .map((d) => ({ d, items: answers.filter((o) => o.departmentIds.includes(d.id)) }))
     .filter((g) => g.items.length)

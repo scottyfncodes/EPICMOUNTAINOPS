@@ -19,6 +19,7 @@ export function PolicyPage() {
   const [editing, setEditing] = useState(false)
   const [tiers, setTiers] = useState<PolicyTier[]>(policy.tiers)
   const [note, setNote] = useState(policy.note || '')
+  const [includesUsed, setIncludesUsed] = useState(policy.includesUsed !== false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -26,17 +27,19 @@ export function PolicyPage() {
     if (!editing) {
       setTiers(policy.tiers)
       setNote(policy.note || '')
+      setIncludesUsed(policy.includesUsed !== false)
     }
   }, [policy, editing])
 
   const best = Math.max(...policy.tiers.map((t) => t.percent))
   const last = policy.tiers.at(-1)
+  const used = policy.includesUsed !== false
 
   const save = async (reset = false) => {
     setBusy(true)
     setErr(null)
     try {
-      const saved = await api.savePolicy(reset ? null : { tiers: tiers.map((t) => ({ ...t, percent: Number(t.percent) })), note })
+      const saved = await api.savePolicy(reset ? null : { tiers: tiers.map((t) => ({ ...t, percent: Number(t.percent) })), includesUsed, note })
       setPolicy(saved)
       setEditing(false)
       toast(reset ? 'Policy reset to the known default' : 'Policy saved')
@@ -69,7 +72,7 @@ export function PolicyPage() {
             <h2 id="h-auto" className="homehead">
               Calculated automatically
             </h2>
-            <p className="tk-policy__scope">Equipment originally bought new from us:</p>
+            <p className="tk-policy__scope">Equipment originally bought {used ? 'from us, new or used' : 'new from us'}:</p>
             <ul className="tk-tiers">
               {policy.tiers.map((t) => (
                 <li key={t.id}>
@@ -85,7 +88,7 @@ export function PolicyPage() {
               Needs a verified credit
             </h2>
             <ul className="tk-bullets">
-              <li>Equipment first bought used, or bought somewhere else</li>
+              <li>{used ? 'Equipment bought somewhere else' : 'Equipment first bought used, or bought somewhere else'}</li>
               <li>Equipment older than {last ? last.label.toLowerCase() : 'the last tier'}, or of unknown age</li>
               <li>Anything without an original purchase price</li>
               <li>Any other exception</li>
@@ -115,7 +118,14 @@ export function PolicyPage() {
             save()
           }}
         >
-          <p className="fi__help">Tiers apply only to equipment originally bought new from us. The employee picks the tier when adding a trade-in, youngest first.</p>
+          <p className="fi__help">Tiers apply to equipment originally bought from us. The employee picks the tier when adding a trade-in, youngest first.</p>
+          <label className="check">
+            <input type="checkbox" checked={includesUsed} onChange={(e) => setIncludesUsed(e.target.checked)} />
+            <span>
+              Include equipment first bought used from us
+              <small>The public Junior Trade page says new or used purchases earn trade-in credit. Off: used purchases need a verified credit.</small>
+            </span>
+          </label>
           <ul className="tk-tieredit">
             {tiers.map((t, i) => (
               <li key={t.id}>

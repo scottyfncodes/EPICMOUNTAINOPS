@@ -2,9 +2,10 @@
  * Content integrity rules shared by the API (authoritative) and the client
  * (early feedback). Pure functions — unit tested in tests/unit.
  */
+import { validateProgram } from './programs.js'
 import type { BodyLandmark, CalloutKind, Entity, EntityType, FlowEdge, FlowNode, NodeKind, Source, Status, Workflow } from './types'
 
-export const ENTITY_TYPES: EntityType[] = ['department', 'workflow', 'system', 'equipment', 'glossary', 'note', 'source', 'answer']
+export const ENTITY_TYPES: EntityType[] = ['department', 'workflow', 'system', 'equipment', 'glossary', 'note', 'source', 'answer', 'program']
 export const STATUS_VALUES: Status[] = ['verified', 'observed', 'unverified', 'outdated']
 export const NODE_KINDS: NodeKind[] = ['start', 'step', 'decision', 'warning', 'parallel', 'link', 'unknown', 'end']
 export const CALLOUT_KINDS: CalloutKind[] = ['tip', 'estimate', 'published', 'safety']
@@ -111,6 +112,16 @@ export function validateEntityShape(input: unknown): Entity {
     const problem = validateAnswer(e)
     if (problem) throw new ValidationError(problem)
   }
+  if (e.type === 'program') {
+    // Form fields arrive as text: blank means "not set", digits mean a number.
+    for (const f of ['recurStart', 'recurEnd', 'locations', 'description'] as const) if (e[f] === '') delete e[f]
+    if (e.reviewLeadDays === '' || e.reviewLeadDays === null) delete e.reviewLeadDays
+    else if (isStr(e.reviewLeadDays) && /^\d+$/.test(e.reviewLeadDays.trim())) e.reviewLeadDays = Number(e.reviewLeadDays)
+    const problem = validateProgram(e)
+    if (problem) throw new ValidationError(problem)
+    for (const t of e.terms)
+      if (t.status === 'verified' && !hasSource(t)) throw new ValidationError(`“${t.label}”: verified terms need a source or reference.`)
+  }
   if (e.type === 'source' && e.url !== undefined && e.url !== '' && !isSafeUrl(e.url)) throw new ValidationError('A source link must be a full https:// address.')
   if (JSON.stringify(e).length > 1_000_000) throw new ValidationError('Entity is too large.')
   return e as Entity
@@ -146,7 +157,7 @@ export interface IntegrityIssue {
   detail: string
 }
 
-const REF_FIELDS = ['departmentIds', 'systemIds', 'equipmentIds', 'workflowIds', 'sourceIds'] as const
+const REF_FIELDS = ['departmentIds', 'systemIds', 'equipmentIds', 'workflowIds', 'sourceIds', 'programIds'] as const
 
 export function integrityReport(entities: Entity[], imageIds: Set<string>): IntegrityIssue[] {
   const byId = new Map(entities.map((e) => [e.id, e]))
@@ -164,6 +175,9 @@ export function integrityReport(entities: Entity[], imageIds: Set<string>): Inte
     if (e.type === 'department')
       for (const s of e.sections)
         for (const w of s.workflowIds) if (!byId.has(w)) out.push({ entityId: e.id, kind: 'missing-ref', detail: `section “${s.title}” → ${w}` })
+    if (e.type === 'program')
+      for (const t of e.terms)
+        for (const id of t.sourceIds || []) if (!byId.has(id)) out.push({ entityId: e.id, kind: 'missing-ref', detail: `term “${t.label}” → ${id}` })
     if (e.type === 'note' || e.type === 'answer')
       for (const l of e.links) {
         const target = byId.get(l.id)

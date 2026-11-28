@@ -114,6 +114,7 @@ export const SCHEMAS: Record<EntityType, FieldDef[]> = {
     { key: 'answer', label: 'Answer', kind: 'textarea', required: true, rows: 3, help: 'One to three sentences. This is what a stressed employee reads first — put detail below.' },
     { key: 'aka', label: 'Other ways people ask', kind: 'list', help: 'Words and phrases people search with.' },
     { key: 'departmentIds', label: 'Departments', kind: 'refs', types: ['department'] },
+    { key: 'programIds', label: 'Programs it relies on', kind: 'refs', types: ['program'], help: 'Its trust then follows the program’s current terms: if they aren’t verified, neither is this answer.' },
     { key: 'rules', label: 'Rules', kind: 'list' },
     { key: 'exclusions', label: 'Exclusions — what this doesn’t cover', kind: 'list' },
     { key: 'exceptions', label: 'Exceptions', kind: 'list' },
@@ -121,6 +122,20 @@ export const SCHEMAS: Record<EntityType, FieldDef[]> = {
     { key: 'links', label: 'Steps & related items', kind: 'links', help: 'Workflow steps that carry it out, and related terms or answers.' },
     { key: 'sayThis', label: 'Say this — customer wording', kind: 'textarea', rows: 2, help: 'Only shown to employees once this answer is Verified.' },
     { key: 'escalation', label: 'If this doesn’t cover it', kind: 'textarea', rows: 2, help: 'Who to ask or what to do when the situation is different.' },
+    ...provenance,
+  ],
+  program: [
+    { key: 'title', label: 'Program name', kind: 'text', required: true, help: 'e.g. “Black Friday – Cyber Monday”, “Season rentals”.' },
+    { key: 'kind', label: 'Kind', kind: 'select', options: opt({ permanent: 'Permanent program', seasonal: 'Seasonal (comes back every year)', promotion: 'Promotion (limited time)' }) },
+    { key: 'summary', label: 'One-line description', kind: 'text' },
+    { key: 'description', label: 'Description', kind: 'textarea' },
+    { key: 'departmentIds', label: 'Departments', kind: 'refs', types: ['department'], help: 'Leave empty if it applies everywhere.' },
+    { key: 'locations', label: 'Stores', kind: 'text', placeholder: 'e.g. All seven stores · Not Frisco' },
+    { kind: 'heading', label: 'Yearly window (seasonal only)' },
+    { key: 'recurStart', label: 'Opens each year (MM-DD)', kind: 'text', placeholder: 'e.g. 10-01' },
+    { key: 'recurEnd', label: 'Closes each year (MM-DD)', kind: 'text', placeholder: 'e.g. 01-31' },
+    { key: 'reviewLeadDays', label: 'Ask for new terms this many days ahead', kind: 'text', placeholder: '30' },
+    { key: 'workflowIds', label: 'Related workflows', kind: 'refs', types: ['workflow'] },
     ...provenance,
   ],
   source: [
@@ -578,7 +593,8 @@ export function blankEntity(type: EntityType, extra: Partial<Entity> = {}): Enti
     glossary: { kind: 'general', definition: '', aka: [], departmentIds: [], systemIds: [], workflowIds: [] },
     note: { kind: 'observation', links: [], resolved: false, status: 'observed' },
     source: { kind: 'firsthand', authorized: false },
-    answer: { answer: '', aka: [], rules: [], exclusions: [], exceptions: [], nextSteps: [], departmentIds: [], links: [] },
+    answer: { answer: '', aka: [], rules: [], exclusions: [], exceptions: [], nextSteps: [], departmentIds: [], programIds: [], links: [] },
+    program: { kind: 'promotion', departmentIds: [], terms: [] },
   }
   return { ...base, type, ...byType[type], ...extra } as Entity
 }

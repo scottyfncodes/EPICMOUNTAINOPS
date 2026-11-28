@@ -80,6 +80,7 @@ const TYPE_ICON: Record<EntityType, IconName> = {
   note: 'question',
   source: 'layers',
   answer: 'question',
+  program: 'calendar',
 }
 export const typeIcon = (t: EntityType) => TYPE_ICON[t]
 

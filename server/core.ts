@@ -562,12 +562,19 @@ export async function saveEntity(raw: unknown, opts: { baseUpdatedAt?: string; n
   await ensureReady()
   const entity = validateEntityShape(raw)
   const sql = db()
-  if (entity.status === 'verified' && entity.type !== 'source' && !entity.source?.trim()) {
-    const ids = entity.sourceIds || []
+  // Verified needs an authorized source — for the item itself and for each verified program term.
+  const toCheck: { label?: string; v: Pick<Entity, 'type' | 'status' | 'source' | 'sourceIds'> }[] = []
+  if (entity.status === 'verified' && entity.type !== 'source' && !entity.source?.trim()) toCheck.push({ v: entity })
+  if (entity.type === 'program')
+    for (const t of entity.terms) if (t.status === 'verified' && !t.source?.trim()) toCheck.push({ label: t.label, v: { type: 'program', status: 'verified', sourceIds: t.sourceIds } })
+  if (toCheck.length) {
+    const ids = [...new Set(toCheck.flatMap((c) => c.v.sourceIds || []))]
     const rows = ids.length ? await sql.query(`SELECT id, data FROM entities WHERE id = ANY($1) AND type = 'source' AND deleted_at IS NULL`, [ids]) : []
     const byId = new Map(rows.map((r: any) => [r.id, r.data]))
-    const problem = verificationProblem(entity, (id) => byId.get(id))
-    if (problem) throw new ValidationError(problem)
+    for (const c of toCheck) {
+      const problem = verificationProblem(c.v, (id) => byId.get(id))
+      if (problem) throw new ValidationError(c.label ? `“${c.label}”: ${problem}` : problem)
+    }
   }
   const existing = await sql.query(`SELECT data, deleted_at FROM entities WHERE id = $1`, [entity.id])
   const now = new Date().toISOString()

@@ -1,0 +1,330 @@
+/* ==========================================================================
+   Programs & seasons: lifecycle marks, Happening now, program screen,
+   season history and compare, Review → Season prep.
+   Same tokens as the answer screen. State is always a word plus a shape.
+   ========================================================================== */
+
+/* ---------- lifecycle mark ---------- */
+.lstate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lstate__dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lstate--active {
+  color: var(--st-verified);
+}
+.lstate--awaiting {
+  color: var(--st-unverified);
+}
+/* Awaiting: a hollow ring — not confirmed yet. */
+.lstate--awaiting .lstate__dot,
+.lstate__dot.lstate--awaiting {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.lstate--upcoming {
+  color: var(--st-observed);
+}
+/* Upcoming: half-filled — on its way. */
+.lstate--upcoming .lstate__dot,
+.lstate__dot.lstate--upcoming {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.lstate--expired,
+.lstate--dormant {
+  color: var(--paper-mute);
+}
+/* Not running: a short bar. */
+.lstate--expired .lstate__dot,
+.lstate--dormant .lstate__dot,
+.lstate__dot.lstate--expired,
+.lstate__dot.lstate--dormant {
+  height: 3px;
+  border-radius: 2px;
+}
+.lstate__dot--big {
+  width: 13px;
+  height: 13px;
+  margin-top: 4px;
+}
+.lstate__dot--big.lstate--expired,
+.lstate__dot--big.lstate--dormant {
+  height: 4px;
+  margin-top: 9px;
+}
+.trust .lstate__dot {
+  color: inherit;
+}
+.hn__when {
+  color: var(--paper-dim);
+}
+
+/* ---------- program screen ---------- */
+.page--answer > .kicker {
+  margin-bottom: 6px;
+}
+.program__where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 15px;
+  color: var(--paper-dim);
+}
+.program__current {
+  margin-top: 30px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line-strong);
+}
+.program__termtitle {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin-bottom: 12px;
+}
+.program__current > .trust {
+  margin-bottom: 14px;
+}
+
+.term__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 0;
+}
+.term__meta dt {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-mute);
+}
+.term__meta dd {
+  margin: 2px 0 0;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--paper);
+}
+.term .ablock {
+  margin-top: 20px;
+}
+.term .ablock .prose {
+  font-size: 16.5px;
+  color: var(--paper);
+}
+.term__checked {
+  margin-top: 6px;
+  font-size: 13.5px;
+}
+.term__edit {
+  margin-top: 18px;
+}
+
+/* Last season, folded and fenced off. */
+.lastseason,
+.season {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--ink-2);
+}
+.lastseason {
+  margin-top: 24px;
+}
+.lastseason > summary,
+.season > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+.lastseason > summary::-webkit-details-marker,
+.season > summary::-webkit-details-marker {
+  display: none;
+}
+.lastseason > summary {
+  color: var(--st-outdated);
+}
+.lastseason[open] > summary,
+.season[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.lastseason > .term,
+.season > .term {
+  padding: 4px 14px 16px;
+}
+.lastseason > .term {
+  opacity: 0.82;
+}
+.seasons {
+  display: grid;
+  gap: 8px;
+}
+.season__label {
+  font-size: 16.5px;
+  color: var(--paper);
+}
+.season__range {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--paper-dim);
+}
+
+.seasonprep {
+  margin-top: 24px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  border: 1px dashed var(--st-unverified);
+  border-radius: var(--r-m);
+  font-size: 15.5px;
+  line-height: 1.45;
+  color: var(--paper-2);
+}
+.seasonprep .btn {
+  justify-self: start;
+}
+
+/* ---------- compare ---------- */
+.compare__pick {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.compare__pick label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.compare__pick label > span {
+  font-size: 13px;
+  color: var(--paper-mute);
+}
+.compare__pick > svg {
+  margin-bottom: 14px;
+  color: var(--paper-mute);
+}
+.compare {
+  margin-top: 14px;
+  display: grid;
+  gap: 14px;
+}
+.compare__line {
+  font-size: 15.5px;
+  line-height: 1.45;
+  color: var(--paper-2);
+}
+.compare__line b {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-mute);
+}
+.diff__title {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-mute);
+  margin-bottom: 6px;
+}
+.diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.diff li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--r-s);
+}
+.diff__sign {
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.diff--add {
+  background: rgba(127, 168, 140, 0.1);
+  color: var(--paper);
+}
+.diff--add .diff__sign {
+  color: var(--st-verified);
+}
+.diff--del {
+  background: var(--signal-soft);
+  color: var(--paper-dim);
+}
+.diff--del .diff__sign {
+  color: var(--st-outdated);
+}
+.diff--same {
+  color: var(--paper-mute);
+}
+
+/* ---------- term editor ---------- */
+.termdates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 12px;
+}
+
+/* ---------- Review → Season prep ---------- */
+.seasonq {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.seasonq__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.seasonq__body {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.seasonq__title {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--paper);
+}
+.seasonq__meta {
+  font-size: 14px;
+  color: var(--paper-dim);
+}
+.seasonq__why {
+  font-size: 14.5px;
+  line-height: 1.45;
+}

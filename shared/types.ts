@@ -25,6 +25,7 @@ export type EntityType =
   | 'note'
   | 'source'
   | 'answer'
+  | 'program'
 
 export interface BaseEntity {
   id: string
@@ -261,11 +262,60 @@ export interface Answer extends BaseEntity {
   /** What to do when this doesn't cover the situation. */
   escalation?: string
   departmentIds: string[]
+  /**
+   * Programs this answer relies on. Its displayed trust is the weaker of its
+   * own status and the status of each program's current terms.
+   */
+  programIds?: string[]
   /** Workflows, individual steps, systems, glossary terms, other answers. */
   links: EntityRef[]
 }
 
-export type Entity = Department | Workflow | System | Equipment | GlossaryEntry | Note | Source | Answer
+/**
+ * A program, season or promotion: Junior Trade, season rentals, pass holder
+ * benefits, Black Friday. What changes from season to season lives in its
+ * terms — one per season or run — so last season's rules are kept, never
+ * overwritten. Whether a program is running is worked out from the dates
+ * (shared/programs.ts → lifecycle), never stored.
+ */
+export type ProgramKind = 'permanent' | 'seasonal' | 'promotion'
+
+export interface ProgramTerm {
+  /** e.g. "2026-27", "bf-2026". */
+  id: string
+  /** "2026–27 season", "Black Friday 2026". */
+  label: string
+  /** Inclusive America/Denver calendar dates. Missing = open-ended. */
+  from?: string
+  to?: string
+  /** Who qualifies. */
+  eligibility?: string
+  rules: string[]
+  exclusions: string[]
+  status: Status
+  source?: string
+  sourceIds?: string[]
+  lastVerifiedAt?: string
+}
+
+export interface Program extends BaseEntity {
+  type: 'program'
+  kind: ProgramKind
+  description?: string
+  /** Where it applies (empty = everywhere). */
+  departmentIds: string[]
+  /** Free-text store labels, e.g. "All seven stores", "Not Frisco". */
+  locations?: string
+  /** A window that comes back every year, as MM-DD (it may wrap the new year). */
+  recurStart?: string
+  recurEnd?: string
+  /** Days before the window opens that Review asks for the new season's terms. Default 30. */
+  reviewLeadDays?: number
+  terms: ProgramTerm[]
+  workflowIds?: string[]
+}
+
+export type Entity = Department | Workflow | System | Equipment | GlossaryEntry | Note | Source | Answer | Program
 
 export interface ImageMeta {
   id: string

@@ -56,7 +56,8 @@ describe('Junior Trade workflow content', () => {
   })
 
   it('never claims Verified: field notes are Observed, unknown systems are pending identification', () => {
-    for (const id of SEED_UPDATES[2].ids) expect((byId.get(id) as Entity).status, id).not.toBe('verified')
+    // The one exception: the public program page itself, an authorized source for what it states (seed v5).
+    for (const id of SEED_UPDATES[2].ids.filter((x) => x !== 'src-jrt-website')) expect((byId.get(id) as Entity).status, id).not.toBe('verified')
     for (const id of ['sys-jrt-checkin', 'sys-jrt-parent-form', 'sys-jrt-astm-record']) expect(byId.get(id)!.title).toMatch(/pending identification/)
     expect(fitting.status).toBe('observed')
   })

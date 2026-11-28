@@ -6,6 +6,7 @@ import { StatusBadge } from './ui'
 
 export const KIND_ICON: Record<ResultKind, string> = {
   answer: 'question',
+  program: 'calendar',
   department: 'peaks',
   section: 'layers',
   workflow: 'flow',
