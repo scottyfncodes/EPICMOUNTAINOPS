@@ -2,6 +2,8 @@ import type { ContentPayload, Entity, ImageMeta, VersionRecord } from '../../sha
 
 const KEY_STORAGE = 'ops.editKey'
 
+export type KeyRole = 'edit' | 'read'
+
 export function getStoredKey(): string | null {
   try {
     return localStorage.getItem(KEY_STORAGE)
@@ -53,11 +55,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   content: () => request<ContentPayload>('/api/content'),
-  checkKey: (key: string) =>
-    fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }).then(async (r) => {
-      await r.json().catch(() => null) // always drain the body so the connection is released
+  /** Checks a key; resolves to the role it grants, or null when it doesn't match. */
+  checkKey: (key: string, remember = true) =>
+    fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, remember }) }).then(async (r) => {
+      const data = (await r.json().catch(() => null)) as { ok?: boolean; role?: KeyRole } | null // always drain the body
       if (r.status === 503) throw new ApiError(503, 'Editing is not configured on this server.')
-      return r.ok
+      return r.ok && data?.ok ? (data.role === 'read' ? 'read' : 'edit') : null
     }),
   save: (entity: Entity, opts: { baseUpdatedAt?: string; note?: string; action?: 'restore' } = {}) =>
     request<{ entity: Entity }>('/api/entities', { method: 'POST', body: JSON.stringify({ entity, ...opts }) }).then((r) => r.entity),

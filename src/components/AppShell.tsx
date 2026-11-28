@@ -121,6 +121,7 @@ function Shell() {
       )}
       <main className="main" id="main">
         {state === 'loading' ? <LoadingScreen /> : state === 'error' ? <ErrorScreen /> : state === 'locked' ? <LockedScreen /> : <Outlet />}
+        {!immersive && state !== 'locked' && <Unofficial />}
       </main>
       <Toasts />
       <KeyDialog />
@@ -152,6 +153,18 @@ function ErrorScreen() {
   )
 }
 
+/** EMO is a personal project. Say so plainly wherever someone can land. */
+export const UNOFFICIAL_TEXT =
+  'Unofficial personal reference tool. Not affiliated with, endorsed by, or an official resource of Vail Resorts or Epic Mountain Gear. Nothing here is company policy. When in doubt, ask a lead.'
+
+function Unofficial({ className = '' }: { className?: string }) {
+  return (
+    <p className={`disclaimer ${className}`} role="note">
+      {UNOFFICIAL_TEXT}
+    </p>
+  )
+}
+
 function LockedScreen() {
   const { requestEdit } = useStore()
   return (
@@ -162,6 +175,7 @@ function LockedScreen() {
       <button className="btn btn--primary" onClick={requestEdit}>
         Enter key
       </button>
+      <Unofficial className="disclaimer--locked" />
     </div>
   )
 }
@@ -181,7 +195,8 @@ function Toasts() {
 }
 
 function KeyDialog() {
-  const { keyPrompt, closeKeyPrompt, unlock, isPrivate } = useStore()
+  const { keyPrompt, closeKeyPrompt, unlock, isPrivate, state, canEdit, lock } = useStore()
+  const reading = isPrivate && state === 'ready' && !canEdit
   const [key, setKey] = useState('')
   const [remember, setRemember] = useState(true)
   const [err, setErr] = useState<string | null>(null)
@@ -193,7 +208,7 @@ function KeyDialog() {
     }
   }, [keyPrompt])
   return (
-    <Sheet open={keyPrompt} onClose={closeKeyPrompt} modal title={isPrivate ? 'Unlock the atlas' : 'Unlock editing'} kicker="Owner access" className="sheet--compact" labelledBy="key-title">
+    <Sheet open={keyPrompt} onClose={closeKeyPrompt} modal title={isPrivate && !reading ? 'Unlock the atlas' : 'Unlock editing'} kicker="Owner access" className="sheet--compact" labelledBy="key-title">
       <form
         className="form"
         onSubmit={async (e) => {
@@ -211,13 +226,15 @@ function KeyDialog() {
         }}
       >
         <p className="muted">
-          {isPrivate
-            ? 'This atlas is private. Your key opens it on this device and allows editing.'
-            : 'Reading is open. Changing content needs your edit key — it’s set as OPS_EDIT_KEY in the hosting settings.'}
+          {reading
+            ? 'You’re reading. Changing content needs the edit key.'
+            : isPrivate
+              ? 'This atlas is private. A read key opens it on this device; the edit key also allows changes.'
+              : 'Reading is open. Changing content needs your edit key — it’s set as OPS_EDIT_KEY in the hosting settings.'}
         </p>
         <div className="fi">
           <label className="fi__label" htmlFor="edit-key">
-            Edit key
+            {isPrivate && !reading ? 'Key' : 'Edit key'}
           </label>
           <input id="edit-key" className="input" type="password" autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} autoFocus />
         </div>
@@ -233,6 +250,18 @@ function KeyDialog() {
         <button className="btn btn--primary btn--block" disabled={busy || !key.trim()}>
           {busy ? 'Checking…' : 'Unlock'}
         </button>
+        {reading && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--block"
+            onClick={() => {
+              closeKeyPrompt()
+              lock()
+            }}
+          >
+            Lock this device
+          </button>
+        )}
       </form>
     </Sheet>
   )

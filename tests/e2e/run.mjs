@@ -35,6 +35,8 @@ if (REMOTE && /^https?:\/\/epic-mountain-ops\.vercel\.app$/i.test(REMOTE)) {
 const RUN_START = new Date().toISOString()
 const RUN_TAG = `E2E ${Date.now().toString(36)}`
 const KEY = REMOTE ? process.env.OPS_EDIT_KEY : 'e2e-local-key-123'
+/** Read-only key. Remote runs use it (when given) to open private deployments as a reader. */
+const READ_KEY = REMOTE ? process.env.OPS_READ_KEY : 'e2e-local-read-key-456'
 const SHOTS = process.env.E2E_SHOTS
 const PHONES = ['iPhone SE', 'iPhone 14 Pro', 'iPhone 15 Pro Max']
 const results = []
@@ -97,12 +99,21 @@ async function initShare(base) {
   const probe = await fetch(base + '/api/health', { headers: { cookie: shareCookie }, redirect: 'manual' })
   if (probe.status !== 200) throw new Error(`Share cookie did not grant access (HTTP ${probe.status})`)
 }
+
+/** A private deployment needs a read session for every read; a session never authorizes writes. */
+async function initReadSession(base) {
+  const r = await fetch(base + '/api/auth', withCookie({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: READ_KEY || KEY }) }))
+  const c = (r.headers.getSetCookie?.() || []).map((x) => x.split(';')[0]).find((x) => x.startsWith('ops_read='))
+  if (c) shareCookie = [shareCookie, c].filter(Boolean).join('; ')
+}
 const withCookie = (init = {}) => (shareCookie ? { ...init, headers: { ...(init.headers || {}), cookie: shareCookie } } : init)
 
 async function newPage(browser, deviceOrViewport, base, extra = {}) {
   const opts = { ...(typeof deviceOrViewport === 'string' ? { ...devices[deviceOrViewport] } : { viewport: deviceOrViewport }), ...extra }
   const ctx = await browser.newContext(opts)
   if (share) await (await ctx.newPage()).goto(`${base}/?${share}`).then(() => {})
+  // Private deployments: open as a reader (the browser context shares this cookie).
+  if (REMOTE) await ctx.request.post(`${base}/api/auth`, { data: { key: READ_KEY || KEY } }).catch(() => {})
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -177,7 +188,8 @@ async function apiSuite(base) {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
   const up = await api(base, '/api/images', jsonPost({ dataUrl: 'data:image/png;base64,' + png, width: 1, height: 1 }))
   const img = await fetch(`${base}/api/images?id=${up.body.image.id}`, withCookie())
-  ok('image upload + immutable cached serving', img.status === 200 && img.headers.get('content-type') === 'image/png' && /immutable/.test(img.headers.get('cache-control')))
+  const cc = img.headers.get('cache-control') || ''
+  ok('image upload + cached serving (public: immutable; private: this browser only)', img.status === 200 && img.headers.get('content-type') === 'image/png' && (/^public.*immutable/.test(cc) || /^private/.test(cc)), cc)
   ok('non-image uploads refused', [400, 415].includes((await api(base, '/api/images', jsonPost({ dataUrl: 'data:text/html;base64,PGgxPg==' }))).status))
 }
 
@@ -354,11 +366,11 @@ async function editingSuite(browser, base) {
   await page.goto(base + '/', { waitUntil: 'networkidle' })
   await page.locator('button[aria-label="Unlock editing"]').tap()
   await page.locator('#edit-key').fill('wrong')
-  await page.locator('form .btn--block').tap()
+  await page.locator('form .btn--primary.btn--block').tap()
   await page.waitForTimeout(900)
   ok('unlock: wrong key refused', await page.locator('.error-text').isVisible())
   await page.locator('#edit-key').fill(KEY)
-  await page.locator('form .btn--block').tap()
+  await page.locator('form .btn--primary.btn--block').tap()
   await page.waitForTimeout(1000)
   ok('unlock: key accepted', await page.locator('button[aria-label="Editing unlocked — tap to lock"]').isVisible())
 
@@ -628,32 +640,104 @@ async function juniorTradeSuite(browser, base) {
 async function privateSuite(browser) {
   current = 'Private mode'
   console.log('\n' + current)
-  const srv = await startServer(5199, { OPS_PRIVATE: '1' })
+  const srv = await startServer(5199, { OPS_PRIVATE: '1', OPS_READ_KEY: READ_KEY })
   try {
     const base = srv.base
-    ok('reads refused without a key', (await api(base, '/api/content')).status === 401)
+    const get = (path, headers = {}) => fetch(base + path, { headers })
+    const post = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+
+    // Anonymous: nothing protected, by any route.
+    for (const path of ['/api/content', '/api/versions?id=wf-ski-intake', '/api/entities?deleted=1'])
+      ok(`anonymous ${path} refused`, (await get(path)).status === 401)
+    ok('forged session cookie refused', (await get('/api/content', { cookie: 'ops_read=forged' })).status === 401)
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
     const up = await api(base, '/api/images', jsonPost({ dataUrl: 'data:image/png;base64,' + png, width: 1, height: 1 }))
     ok('images refused without a session', (await fetch(`${base}/api/images?id=${up.body.image.id}`)).status === 401)
-    const { ctx, page, errors } = await newPage(browser, 'iPhone 14 Pro', base)
-    await page.goto(base + '/', { waitUntil: 'networkidle' })
-    ok('lock screen instead of content', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
-    await page.locator('button', { hasText: 'Enter key' }).tap()
-    await page.locator('#edit-key').fill(KEY)
-    await page.locator('form .btn--block').tap()
-    await page.waitForTimeout(1500)
-    ok('unlocking loads the atlas', await page.locator('.masthead__title').isVisible())
-    const imgOk = await page.evaluate(async (id) => (await fetch('/api/images?id=' + id)).status, up.body.image.id)
-    ok('read session cookie lets images load (no key in URLs)', imgOk === 200)
-    page.once('dialog', (d) => d.accept())
-    await page.locator('button[aria-label="Editing unlocked — tap to lock"]').tap()
-    await page.waitForTimeout(800)
-    ok('locking shows the lock screen again', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
-    const after = await page.evaluate(async () => (await fetch('/api/content')).status)
-    ok('locking ends the read session', after === 401)
-    ok('cached copy cleared on lock', (await page.evaluate(() => localStorage.getItem('ops.cache.v1'))) === null)
-    ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
-    await ctx.close()
+    ok('a missing image is refused the same way (no existence oracle)', (await get('/api/images?id=does-not-exist')).status === 401)
+    const health = await (await get('/api/health')).json()
+    ok('health reveals no content', Object.keys(health).sort().join() === 'editingConfigured,ok,private')
+
+    // Read-only key: reads, never writes.
+    const asReader = await get('/api/content', { 'x-ops-key': READ_KEY })
+    const readerBody = await asReader.json()
+    ok('read key reads content, not editable', asReader.status === 200 && readerBody.editable === false && readerBody.entities.length > 0)
+    ok('content is never stored by caches', /no-store/.test(asReader.headers.get('cache-control') || ''))
+    ok('read key can read history', (await get('/api/versions?id=wf-ski-intake', { 'x-ops-key': READ_KEY })).status === 200)
+    const wf = readerBody.entities.find((e) => e.id === 'gl-fleet')
+    ok('read key cannot save', (await post('/api/entities', { entity: { ...wf, notes: 'reader' }, baseUpdatedAt: wf.updatedAt }, { 'x-ops-key': READ_KEY })).status === 401)
+    ok('read key cannot delete', (await fetch(`${base}/api/entities?id=gl-fleet`, { method: 'DELETE', headers: { 'x-ops-key': READ_KEY } })).status === 401)
+    ok('read key cannot upload', (await post('/api/images', { dataUrl: 'data:image/png;base64,' + png }, { 'x-ops-key': READ_KEY })).status === 401)
+    const unlockRead = await post('/api/auth', { key: READ_KEY, remember: false })
+    ok('read key unlock reports role "read"', unlockRead.status === 200 && (await unlockRead.json()).role === 'read')
+    const readCookie = (unlockRead.headers.getSetCookie?.() || [])[0] || ''
+    ok('"don’t remember" gives a session-only cookie', /HttpOnly/.test(readCookie) && !/Max-Age/.test(readCookie))
+    const jar = { cookie: readCookie.split(';')[0] }
+    ok('read session reads', (await get('/api/content', jar)).status === 200)
+    ok('read session cannot write', (await post('/api/entities', { entity: { ...wf, notes: 'cookie' }, baseUpdatedAt: wf.updatedAt }, jar)).status === 401)
+    const afterReader = await (await get('/api/content', { 'x-ops-key': KEY })).json()
+    ok('nothing a reader sent was saved', afterReader.entities.find((e) => e.id === 'gl-fleet').notes !== 'reader')
+
+    // Edit key: still a full editor.
+    const unlockEdit = await post('/api/auth', { key: KEY })
+    ok('edit key unlock reports role "edit"', (await unlockEdit.json()).role === 'edit')
+    const saved = await post('/api/entities', { entity: { ...wf, notes: 'editor' }, baseUpdatedAt: wf.updatedAt }, { 'x-ops-key': KEY })
+    ok('edit key saves', saved.status === 200)
+    const lockRes = await fetch(base + '/api/auth', { method: 'DELETE' })
+    ok('locking clears the browser cache too', lockRes.headers.get('clear-site-data') === '"cache"')
+
+    // Reader in the browser, not remembered: nothing protected left on the device.
+    {
+      const { ctx, page, errors } = await newPage(browser, 'iPhone 14 Pro', base)
+      await page.goto(base + '/', { waitUntil: 'networkidle' })
+      ok('lock screen instead of content', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
+      ok('lock screen says EMO is unofficial', await page.locator('.disclaimer', { hasText: 'Unofficial personal reference tool' }).isVisible())
+      ok('page is marked noindex', (await page.locator('meta[name="robots"]').getAttribute('content'))?.includes('noindex'))
+      await page.locator('button', { hasText: 'Enter key' }).tap()
+      await page.locator('#edit-key').fill(READ_KEY)
+      await page.locator('label.check input').uncheck()
+      await page.locator('form .btn--primary.btn--block').tap()
+      await page.waitForTimeout(1500)
+      ok('read key opens the atlas', await page.locator('.masthead__title').isVisible())
+      ok('reader is not an editor', await page.locator('button[aria-label="Unlock editing"]').isVisible())
+      const stored = await page.evaluate(() => ({ key: localStorage.getItem('ops.editKey'), cache: localStorage.getItem('ops.cache.v1'), trusted: localStorage.getItem('ops.trusted') }))
+      ok('read key is never stored', stored.key === null)
+      ok('not remembered: no offline copy written', stored.cache === null && stored.trusted === null)
+      const write = await page.evaluate(async () => (await fetch('/api/entities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"entity":{}}' })).status)
+      ok('reader’s browser cannot write', write === 401)
+      ok('unofficial note shown in the app', await page.locator('.disclaimer').first().isVisible())
+      await page.locator('button[aria-label="Unlock editing"]').tap()
+      await page.locator('button', { hasText: 'Lock this device' }).tap()
+      await page.waitForTimeout(800)
+      ok('reader can lock the device', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
+      ok('locking ends the reader’s session', (await page.evaluate(async () => (await fetch('/api/content')).status)) === 401)
+      ok('no console errors (reader)', errors.length === 0, errors.slice(0, 3).join(' | '))
+      await ctx.close()
+    }
+
+    // Editor in the browser, remembered: offline copy kept, cleared on lock.
+    {
+      const { ctx, page, errors } = await newPage(browser, 'iPhone 14 Pro', base)
+      await page.goto(base + '/', { waitUntil: 'networkidle' })
+      await page.locator('button', { hasText: 'Enter key' }).tap()
+      await page.locator('#edit-key').fill(KEY)
+      await page.locator('form .btn--primary.btn--block').tap()
+      await page.waitForTimeout(1500)
+      ok('unlocking loads the atlas', await page.locator('.masthead__title').isVisible())
+      ok('editor is unlocked', await page.locator('button[aria-label="Editing unlocked — tap to lock"]').isVisible())
+      const imgOk = await page.evaluate(async (id) => (await fetch('/api/images?id=' + id)).status, up.body.image.id)
+      ok('read session cookie lets images load (no key in URLs)', imgOk === 200)
+      ok('remembered device keeps an offline copy', (await page.evaluate(() => localStorage.getItem('ops.cache.v1'))) !== null)
+      page.once('dialog', (d) => d.accept())
+      await page.locator('button[aria-label="Editing unlocked — tap to lock"]').tap()
+      await page.waitForTimeout(800)
+      ok('locking shows the lock screen again', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
+      const after = await page.evaluate(async () => (await fetch('/api/content')).status)
+      ok('locking ends the read session', after === 401)
+      const left = await page.evaluate(() => ['ops.cache.v1', 'ops.editKey', 'ops.trusted', 'ops.recent.v1'].filter((k) => localStorage.getItem(k) !== null))
+      ok('locking removes the key and every cached copy', left.length === 0, left.join())
+      ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
+      await ctx.close()
+    }
   } finally {
     srv.stop()
   }
@@ -667,6 +751,7 @@ async function main() {
     const base = REMOTE || (srv = await startServer(5198, {})).base
     console.log(`Epic Mountain Ops E2E → ${base}`)
     await initShare(base)
+    if (REMOTE) await initReadSession(base)
     await apiSuite(base)
     await layoutSuite(browser, base)
     await explorerSuite(browser, base)

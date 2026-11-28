@@ -2,6 +2,8 @@
 
 An interactive operations atlas for mountain retail and rental operations — departments, workflows, systems and terminology, all cross-linked, mobile-first.
 
+> **Unofficial personal reference tool.** Not affiliated with, endorsed by, or an official resource of Vail Resorts or Epic Mountain Gear. Nothing here is company policy. The app says so on the lock screen and at the foot of every page outside the full-screen workflow view.
+
 > All starter content is **illustrative** and marked as such. Nothing in the seed data is an official procedure, and no proprietary software names or capabilities are asserted. Safety-critical work (binding adjustment, release checks) is deliberately represented as *unknown* steps to be captured from authorized training only.
 
 ## What's inside
@@ -71,7 +73,19 @@ tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro 
 
 **Data model.** One `entities` table holds every content item as JSONB (`department`, `workflow`, `system`, `equipment`, `glossary`, `note`, `source`). Items reference each other by id, never by copying text — a system supports many workflows, a term appears in many steps, an image supports many items. Workflow steps and connections live inside the workflow document. `entity_versions` keeps every revision; `images` stores compressed reference images. Migrations are idempotent and run automatically.
 
-**Auth.** Single owner for now: reading is open; writing needs the edit key (`OPS_EDIT_KEY`, sent as a header — never in URLs). Set `OPS_PRIVATE=1` to require the key for reading too: unlocking then sets an HttpOnly, SameSite=Strict read-session cookie (an HMAC of the key, not the key) so images load; locking clears it and the device's cached copy. Rotating the key invalidates all sessions. `createdBy`/`updatedBy` are reserved for a multi-user upgrade.
+**Access.** The deployed atlas is **private**: every read — content, version history, deleted items, images — needs a key or a read session, and the app shell holds no content (it is all fetched from the API after unlocking).
+
+| Credential | Grants | Kept by the browser |
+|---|---|---|
+| `OPS_EDIT_KEY` | Read **and** write. Every mutation (save, delete, restore, upload, caption) checks it on the server, from the `x-ops-key` header only. | In `localStorage` only with *Remember on this device*; otherwise in memory for the tab. |
+| `OPS_READ_KEY` | Read only (optional). Can never write. | Never stored — unlocking opens a read session and the key is discarded. |
+
+- **Read session**: an HttpOnly, Secure, SameSite=Strict cookie scoped to `/api`, holding an HMAC derived from the key used (never the key). It only ever authorizes reads, so images can load without putting a key in a URL. *Remember on this device* makes it last 180 days; otherwise it ends with the browser session. Rotating a key revokes the sessions it opened.
+- **Private by default, fail-closed**: every Vercel deployment (production and preview) is private unless `OPS_PRIVATE=0` is set deliberately; local development is open unless `OPS_PRIVATE=1`.
+- **Nothing cached where it shouldn't be**: API responses are `Cache-Control: private, no-store`. Images are `private` (this browser only, never a CDN) for a day. The offline copy of the content is written to `localStorage` only on a device unlocked with *Remember on this device*. Locking removes the key, the offline copy and recently viewed, ends the session and sends `Clear-Site-Data: "cache"`. There is no service worker.
+- **Not indexed**: `X-Robots-Tag: noindex, nofollow, noarchive` on every response plus a robots meta tag.
+- **No credentials in URLs, logs or bundles**: keys travel only in a header or a POST body; server logs record only 5xx errors (never headers or bodies); the client bundle contains no environment values.
+- `createdBy`/`updatedBy` are reserved for a multi-user upgrade.
 
 **Security headers** (vercel.json): CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`.
 
@@ -80,8 +94,11 @@ tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string (Neon). **Production** uses the `main` branch; **Preview** deployments use the separate `epic-ops-preview` Neon branch so testing never touches production records. |
-| `OPS_EDIT_KEY` | Key required to edit content. |
-| `OPS_PRIVATE` | Optional. `1` = reading also requires the key. |
+| `OPS_EDIT_KEY` | Key required to edit content (also reads). |
+| `OPS_READ_KEY` | Optional read-only key (≥ 12 characters, different from the edit key). Unset = no read-only access. |
+| `OPS_PRIVATE` | `1` = private, `0` = public. Unset = private on Vercel (production and preview), public locally. Production sets `1` explicitly. |
+
+Intended access state: **Production** private (`OPS_PRIVATE=1`), edit key set, read key only once sharing is approved. **Preview** private by default and also behind Vercel deployment protection; uses the separate preview database. **Development** local only, public unless `OPS_PRIVATE=1`.
 
 ## Local development
 
@@ -100,7 +117,10 @@ npm run build        # typecheck + production build
 npm test             # unit tests (Vitest)
 npm run test:e2e     # end-to-end: boots isolated servers on throwaway databases (incl. private mode)
 # against a preview deployment (writes test data — previews only):
-BASE_URL=https://<preview>.vercel.app OPS_EDIT_KEY=… VERCEL_SHARE=<token> npm run test:e2e
+BASE_URL=https://<preview>.vercel.app OPS_EDIT_KEY=… OPS_READ_KEY=… VERCEL_SHARE=<token> npm run test:e2e
+# privacy probe for a deployment — read-only, safe against production:
+BASE_URL=https://epic-mountain-ops.vercel.app npm run test:privacy
+# add OPS_READ_KEY / OPS_EDIT_KEY to check each role (the edit check writes nothing)
 ```
 
 Deploys go through Vercel on push to `main`.

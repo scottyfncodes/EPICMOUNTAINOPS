@@ -178,20 +178,60 @@ interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null)
 const CACHE_KEY = 'ops.cache.v1'
+/** Set when someone unlocked a private atlas with "Remember on this device". */
+const TRUSTED_KEY = 'ops.trusted'
+const RECENT_STORAGE = 'ops.recent.v1'
 
+/**
+ * Offline copy of the content. A public atlas always keeps one. A private
+ * atlas keeps one only on a device that was unlocked with "Remember on this
+ * device"; otherwise nothing protected is written to persistent storage.
+ */
+const isTrusted = () => {
+  try {
+    return localStorage.getItem(TRUSTED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function setTrusted(on: boolean) {
+  try {
+    if (on) localStorage.setItem(TRUSTED_KEY, '1')
+    else localStorage.removeItem(TRUSTED_KEY)
+  } catch {
+    /* ignore */
+  }
+}
 function readCache(): ContentPayload | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
-    return raw ? (JSON.parse(raw) as ContentPayload) : null
+    const p = raw ? (JSON.parse(raw) as ContentPayload) : null
+    // A private copy on a device that is no longer trusted is never shown.
+    if (p?.private && !isTrusted()) {
+      clearDeviceCopy()
+      return null
+    }
+    return p
   } catch {
     return null
   }
 }
 function writeCache(p: ContentPayload) {
   try {
+    if (p.private && !isTrusted()) return
     localStorage.setItem(CACHE_KEY, JSON.stringify(p))
   } catch {
     /* quota or private mode — the server is the source of truth anyway */
+  }
+}
+/** Removes everything this device holds about a private atlas. */
+function clearDeviceCopy() {
+  try {
+    localStorage.removeItem(CACHE_KEY)
+    localStorage.removeItem(RECENT_STORAGE)
+    localStorage.removeItem(TRUSTED_KEY)
+  } catch {
+    /* ignore */
   }
 }
 
@@ -205,7 +245,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [canEdit, setCanEdit] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [keyPrompt, setKeyPrompt] = useState(false)
-  const [isPrivate, setIsPrivate] = useState(false)
+  const [isPrivate, setIsPrivate] = useState(Boolean(cached.current?.private))
   const toastId = useRef(0)
 
   const toast = useCallback((text: string, kind: Toast['kind'] = 'ok') => {
@@ -227,11 +267,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         // Private atlas without a session: drop any cached copy rather than show it.
-        try {
-          localStorage.removeItem(CACHE_KEY)
-        } catch {
-          /* ignore */
-        }
+        clearDeviceCopy()
         setEntities([])
         setImages([])
         setIsPrivate(true)
@@ -254,9 +290,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const atlas = useMemo(() => buildAtlas(entities, images), [entities, images])
 
-  const persistCache = useCallback((nextEntities: Entity[], nextImages: ImageMeta[]) => {
-    writeCache({ entities: nextEntities, images: nextImages, serverTime: new Date().toISOString(), editable: false })
-  }, [])
+  const persistCache = useCallback(
+    (nextEntities: Entity[], nextImages: ImageMeta[]) => {
+      writeCache({ entities: nextEntities, images: nextImages, serverTime: new Date().toISOString(), editable: false, private: isPrivate })
+    },
+    [isPrivate],
+  )
 
   const save = useCallback(
     async <T extends Entity>(entity: T, opts: { note?: string; action?: 'restore'; quiet?: boolean } = {}) => {
@@ -302,15 +341,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const unlock = useCallback(
     async (key: string, remember: boolean) => {
-      const ok = await api.checkKey(key)
-      if (ok) {
+      const role = await api.checkKey(key, remember)
+      if (!role) return false
+      setTrusted(remember)
+      if (role === 'edit') {
         setKey(key, remember)
         setCanEdit(true)
-        setKeyPrompt(false)
-        if (state === 'locked') await load()
-        toast('Editing unlocked')
+      } else {
+        // A read key is never kept: the HttpOnly read session is all a reader needs.
+        setKey(null)
+        setCanEdit(false)
       }
-      return ok
+      setKeyPrompt(false)
+      if (state === 'locked') await load()
+      toast(role === 'edit' ? 'Editing unlocked' : 'Opened for reading on this device')
+      return true
     },
     [load, state, toast],
   )
@@ -328,11 +373,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       api.lockSession().catch(() => {})
       if (isPrivate) {
         // A private atlas must not stay readable on a locked device.
-        try {
-          localStorage.removeItem(CACHE_KEY)
-        } catch {
-          /* ignore */
-        }
+        clearDeviceCopy()
         setEntities([])
         setImages([])
         setState('locked')
@@ -358,7 +399,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Revalidate key silently on start when one is stored.
   useEffect(() => {
     if (currentKey() && !canEdit && state === 'ready' && !offline) {
-      api.checkKey(currentKey()!).then((ok) => ok && setCanEdit(true)).catch(() => {})
+      api
+        .checkKey(currentKey()!, true)
+        .then((role) => {
+          if (role === 'edit') setCanEdit(true)
+          else if (!role) setKey(null) // stored key was rotated or revoked
+        })
+        .catch(() => {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
@@ -377,7 +424,7 @@ export const useAtlas = () => useStore().atlas
 /* ------------------------------------------------------------------ */
 /* Recently viewed (per device convenience only)                      */
 /* ------------------------------------------------------------------ */
-const RECENT_KEY = 'ops.recent.v1'
+const RECENT_KEY = RECENT_STORAGE
 export interface RecentItem {
   type: EntityType
   id: string

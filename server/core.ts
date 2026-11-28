@@ -21,7 +21,9 @@ export function send(res: Res, status: number, body: unknown, headers: Record<st
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('X-Content-Type-Options', 'nosniff')
-  if (!headers['Cache-Control']) res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
+  // API responses are never stored by the browser or any shared cache.
+  if (!headers['Cache-Control']) res.setHeader('Cache-Control', 'private, no-store, max-age=0')
   for (const [k, v] of Object.entries(headers)) res.setHeader(k, v)
   res.end(JSON.stringify(body))
 }
@@ -67,31 +69,66 @@ export function handler(methods: Record<string, (req: Req, res: Res) => Promise<
 }
 
 /* ------------------------------------------------------------------ */
-/* Auth: single owner edit key (upgradeable to real users later)      */
+/* Auth: two credentials, checked on the server for every request      */
+/*  - OPS_EDIT_KEY: read + write. Sent as the x-ops-key header on every  */
+/*    mutation; a cookie never authorizes a write.                      */
+/*  - OPS_READ_KEY: optional, read only (private mode).                 */
+/* Keys only ever travel in a header or a POST body, never in a URL.    */
 /* ------------------------------------------------------------------ */
+export type Role = 'edit' | 'read'
+
 const hash = (s: string) => createHash('sha256').update(s).digest()
+const same = (a: string, b: string) => timingSafeEqual(hash(a), hash(b))
+const editKey = () => process.env.OPS_EDIT_KEY || ''
+/** The read key is ignored if it is unset, too short, or identical to the edit key. */
+const readKey = () => {
+  const k = process.env.OPS_READ_KEY || ''
+  return k.length >= 12 && k !== editKey() ? k : ''
+}
 
 export function keyMatches(given: string | undefined | null): boolean {
-  const expected = process.env.OPS_EDIT_KEY
+  const expected = editKey()
   if (!expected || !given) return false
-  return timingSafeEqual(hash(given), hash(expected))
+  return same(given, expected)
 }
 
+/** Which role a presented key grants. Edit is checked first. */
+export function roleForKey(given: string | undefined | null): Role | null {
+  if (!given) return null
+  if (keyMatches(given)) return 'edit'
+  const r = readKey()
+  return r && same(given, r) ? 'read' : null
+}
+
+const headerKey = (req: Req) => {
+  const v = req.headers['x-ops-key']
+  return Array.isArray(v) ? v[0] : v
+}
+
+/** Every mutation calls this. Only the edit key, in a header, authorizes a write. */
 export function requireEditor(req: Req) {
-  if (!process.env.OPS_EDIT_KEY) throw new HttpError(503, 'Editing is not configured on this server (OPS_EDIT_KEY missing).')
-  const given = req.headers['x-ops-key']
-  if (!keyMatches(Array.isArray(given) ? given[0] : given)) throw new HttpError(401, 'Edit key required or incorrect.')
+  if (!editKey()) throw new HttpError(503, 'Editing is not configured on this server (OPS_EDIT_KEY missing).')
+  if (!keyMatches(headerKey(req))) throw new HttpError(401, 'Edit key required or incorrect.')
 }
 
-/* Read session (private mode).
- * Images can't send headers, so after a successful unlock the server sets an
- * HttpOnly cookie holding an HMAC derived from the key (never the key itself).
- * Rotating OPS_EDIT_KEY invalidates every outstanding session automatically. */
+/* Read session.
+ * Images can't send headers, so a successful unlock sets an HttpOnly cookie
+ * holding an HMAC derived from the key that was used (never the key itself).
+ * Rotating either key invalidates the sessions it opened. The cookie only
+ * ever grants reading. */
 export const READ_COOKIE = 'ops_read'
 
+function tokenFor(key: string): string {
+  return createHmac('sha256', key).update('ops-read-session-v1').digest('base64url')
+}
+
+/** Kept for compatibility: the session token derived from the edit key. */
 export function readToken(): string | null {
-  const key = process.env.OPS_EDIT_KEY
-  return key ? createHmac('sha256', key).update('ops-read-session-v1').digest('base64url') : null
+  return editKey() ? tokenFor(editKey()) : null
+}
+
+function sessionTokens(): string[] {
+  return [editKey(), readKey()].filter(Boolean).map(tokenFor)
 }
 
 function cookie(req: Req, name: string): string | undefined {
@@ -105,26 +142,41 @@ function cookie(req: Req, name: string): string | undefined {
 }
 
 export function hasReadSession(req: Req): boolean {
-  const expected = readToken()
   const given = cookie(req, READ_COOKIE)
-  if (!expected || !given) return false
-  return timingSafeEqual(hash(given), hash(expected))
+  if (!given) return false
+  let found = false
+  for (const t of sessionTokens()) if (same(given, t)) found = true
+  return found
 }
 
-export function readCookieHeader(clear = false): string {
+/**
+ * The read-session cookie for a role. `persist: false` makes it a browser-session
+ * cookie (gone when the browser closes) for "don't remember this device".
+ */
+export function readCookieHeader(clear = false, role: Role = 'edit', persist = true): string {
   const secure = process.env.VERCEL ? '; Secure' : ''
-  return clear
-    ? `${READ_COOKIE}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${secure}`
-    : `${READ_COOKIE}=${readToken()}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=15552000${secure}`
+  if (clear) return `${READ_COOKIE}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${secure}`
+  const key = role === 'read' ? readKey() : editKey()
+  return `${READ_COOKIE}=${tokenFor(key)}; Path=/api; HttpOnly; SameSite=Strict${persist ? '; Max-Age=15552000' : ''}${secure}`
 }
 
-export const isPrivate = () => process.env.OPS_PRIVATE === '1'
+/**
+ * Private mode fails closed: every Vercel deployment (production and preview)
+ * is private unless OPS_PRIVATE=0 is set deliberately. Local development is
+ * open unless OPS_PRIVATE=1.
+ */
+export function isPrivate(): boolean {
+  const flag = process.env.OPS_PRIVATE
+  if (flag === '1') return true
+  if (flag === '0') return false
+  const env = process.env.VERCEL_ENV
+  return env === 'production' || env === 'preview'
+}
 
-/** Optional private mode: when OPS_PRIVATE=1 every read needs the key or a read session. */
+/** Private mode: every read needs a valid key (either role) or a read session. */
 export function requireReader(req: Req) {
   if (!isPrivate()) return
-  const header = req.headers['x-ops-key']
-  if (keyMatches(Array.isArray(header) ? header[0] : header)) return
+  if (roleForKey(headerKey(req))) return
   if (hasReadSession(req)) return
   throw new HttpError(401, 'This atlas is private. Enter your key.')
 }
