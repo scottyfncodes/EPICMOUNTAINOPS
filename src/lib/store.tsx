@@ -14,7 +14,7 @@ import type {
   System,
   Workflow,
 } from '../../shared/types'
-import { api, ApiError, currentKey, setKey } from './api'
+import { api, ApiError, currentKey, passkeyRegister, passkeySignIn, setKey } from './api'
 
 /* ------------------------------------------------------------------ */
 /* Atlas: an indexed, read-only view of all content                   */
@@ -164,7 +164,16 @@ interface StoreValue {
   atlas: Atlas
   canEdit: boolean
   unlock(key: string, remember: boolean): Promise<boolean>
-  lock(): void
+  /** Sign out on this device: ends every session and removes the offline copy. */
+  lock(): Promise<void>
+  /** Signed in with the owner's passkey (not a typed key). */
+  owner: boolean
+  /** Whether this site has a passkey set up yet (known once the sign-in screen asks). */
+  passkeysReady: boolean | null
+  /** A one-time setup link token from the URL, while it hasn't been used. */
+  enrollToken: string | null
+  signIn(): Promise<void>
+  enroll(): Promise<void>
   save<T extends Entity>(entity: T, opts?: { note?: string; action?: 'restore'; quiet?: boolean }): Promise<T>
   remove(id: string): Promise<void>
   addImage(meta: ImageMeta): void
@@ -237,6 +246,14 @@ function clearDeviceCopy() {
   }
 }
 
+/** Reads a one-time setup token from the URL fragment and removes it from the address bar and history. */
+function takeEnrollToken(): string | null {
+  const m = /^#enroll=([A-Za-z0-9_-]{16,200})$/.exec(window.location.hash)
+  if (!m) return null
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  return m[1]
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const cached = useRef(readCache())
   const [entities, setEntities] = useState<Entity[]>(cached.current?.entities || [])
@@ -248,6 +265,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [keyPrompt, setKeyPrompt] = useState(false)
   const [isPrivate, setIsPrivate] = useState(Boolean(cached.current?.private))
+  const [owner, setOwner] = useState(false)
+  const [passkeysReady, setPasskeysReady] = useState<boolean | null>(null)
+  // A setup link carries its one-time token in the URL fragment (never sent to the server or logged).
+  // Read it once and remove it from the address bar and history straight away.
+  const [enrollToken, setEnrollToken] = useState<string | null>(takeEnrollToken)
+  // The link may also open in a tab where the app is already running (only the fragment changes).
+  useEffect(() => {
+    const onHash = () => {
+      const t = takeEnrollToken()
+      if (t) setEnrollToken(t)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
   const toastId = useRef(0)
 
   const toast = useCallback((text: string, kind: Toast['kind'] = 'ok') => {
@@ -262,6 +293,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setEntities(payload.entities)
       setImages(payload.images)
       setCanEdit(payload.editable)
+      setOwner(Boolean(payload.owner))
       setIsPrivate(Boolean(payload.private))
       setState('ready')
       setOffline(false)
@@ -362,17 +394,48 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [load, state, toast],
   )
 
+  // On the sign-in screen, learn whether a passkey exists yet (wording only).
+  useEffect(() => {
+    if (state !== 'locked') return
+    api
+      .session()
+      .then((s) => setPasskeysReady(s.passkeys))
+      .catch(() => setPasskeysReady(null))
+  }, [state])
+
+  const signIn = useCallback(async () => {
+    await passkeySignIn()
+    setTrusted(true)
+    await load()
+    toast('Signed in')
+  }, [load, toast])
+
+  const enroll = useCallback(async () => {
+    await passkeyRegister(enrollToken || undefined)
+    setEnrollToken(null)
+    setTrusted(true)
+    await load()
+    toast('Signed in — this device will stay signed in')
+  }, [enrollToken, load, toast])
+
   const value: StoreValue = {
     state,
+    owner,
+    passkeysReady,
+    enrollToken,
+    signIn,
+    enroll,
     error,
     offline,
     atlas,
     canEdit,
     unlock,
-    lock: () => {
+    lock: async () => {
       setKey(null)
       setCanEdit(false)
-      api.lockSession().catch(() => {})
+      setOwner(false)
+      // Wait for the server to drop the session cookies, so nothing after this can still be signed in.
+      await api.lockSession().catch(() => {})
       if (isPrivate) {
         // A private atlas must not stay readable on a locked device.
         clearDeviceCopy()
@@ -380,7 +443,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImages([])
         setState('locked')
       }
-      toast('Locked on this device', 'info')
+      toast('Signed out on this device', 'info')
     },
     isPrivate,
     save,

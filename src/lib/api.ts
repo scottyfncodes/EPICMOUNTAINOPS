@@ -1,3 +1,4 @@
+import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import type { ContentPayload, Entity, ImageMeta, VersionRecord } from '../../shared/types'
 
 const KEY_STORAGE = 'ops.editKey'
@@ -34,7 +35,8 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { ...(init.headers as Record<string, string>) }
+  // x-ops-client marks requests from this app's own scripts (required for session-authorized writes).
+  const headers: Record<string, string> = { 'x-ops-client': '1', ...(init.headers as Record<string, string>) }
   if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json'
   if (sessionKey) headers['x-ops-key'] = sessionKey
   let res: Response
@@ -69,7 +71,10 @@ export const api = {
   uploadImage: (payload: { dataUrl: string; width: number; height: number; caption?: string }) =>
     request<{ image: ImageMeta }>('/api/images', { method: 'POST', body: JSON.stringify(payload) }).then((r) => r.image),
   lockSession: () => fetch('/api/auth', { method: 'DELETE' }).then((r) => r.json().catch(() => null)),
-  session: () => fetch('/api/auth').then((r) => r.json() as Promise<{ private: boolean; session: boolean; editingConfigured: boolean }>),
+  session: () =>
+    fetch('/api/auth').then((r) => r.json() as Promise<{ private: boolean; session: boolean; owner: boolean; passkeys: boolean; editingConfigured: boolean }>),
+  passkeys: () => request<{ passkeys: PasskeyInfo[] }>('/api/passkey').then((r) => r.passkeys),
+  removePasskey: (id: string) => request<{ ok: true }>(`/api/passkey?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleted: () => request<{ entities: (Entity & { deletedAt: string })[] }>('/api/entities?deleted=1').then((r) => r.entities),
   captionImage: (id: string, caption: string) => request('/api/images', { method: 'PATCH', body: JSON.stringify({ id, caption }) }),
 }
@@ -77,4 +82,60 @@ export const api = {
 export function imageUrl(id: string) {
   // Private mode is handled by an HttpOnly read-session cookie, so the key never appears in URLs.
   return `/api/images?id=${encodeURIComponent(id)}`
+}
+
+/* ------------------------------------------------------------------ */
+/* Passkeys                                                            */
+/* ------------------------------------------------------------------ */
+export interface PasskeyInfo {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt?: string
+  current: boolean
+}
+
+export const passkeysSupported = () => browserSupportsWebAuthn()
+
+const passkeyCall = <T>(body: Record<string, unknown>) =>
+  request<T>('/api/passkey', { method: 'POST', body: JSON.stringify(body) })
+
+/** Turns the browser's WebAuthn errors into something a person can act on. */
+function friendly(err: unknown): Error {
+  const e = err as Error & { name?: string }
+  if (e instanceof ApiError) return e
+  if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') return new Error('Sign-in was cancelled or timed out. Try again.')
+  if (e?.name === 'InvalidStateError') return new Error('This device already has a passkey for Epic Mountain Ops. Use Sign in instead.')
+  return new Error(e?.message || 'Passkey sign-in isn’t available in this browser.')
+}
+
+/** A label for the passkey list, e.g. “iPhone · Safari”. Never sent anywhere else. */
+export function deviceName(): string {
+  const ua = navigator.userAgent
+  const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'This device'
+  const browser = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : ''
+  return browser ? `${device} · ${browser}` : device
+}
+
+export async function passkeySignIn(): Promise<void> {
+  const { options } = await passkeyCall<{ options: any }>({ action: 'login-options' })
+  let response
+  try {
+    response = await startAuthentication({ optionsJSON: options })
+  } catch (err) {
+    throw friendly(err)
+  }
+  await passkeyCall({ action: 'login', response })
+}
+
+/** Registers a passkey on this device — from a one-time setup link, or while signed in. */
+export async function passkeyRegister(token?: string): Promise<void> {
+  const { options } = await passkeyCall<{ options: any }>({ action: 'register-options', token })
+  let response
+  try {
+    response = await startRegistration({ optionsJSON: options })
+  } catch (err) {
+    throw friendly(err)
+  }
+  await passkeyCall({ action: 'register', response, token, name: deviceName() })
 }

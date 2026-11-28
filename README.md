@@ -80,19 +80,28 @@ tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro 
 
 **Data model.** One `entities` table holds every content item as JSONB (`department`, `workflow`, `system`, `equipment`, `glossary`, `note`, `source`, `answer`). An answer references departments, workflow steps and terms by id, so several paths lead to one record. Items reference each other by id, never by copying text — a system supports many workflows, a term appears in many steps, an image supports many items. Workflow steps and connections live inside the workflow document. `entity_versions` keeps every revision; `images` stores compressed reference images. Migrations are idempotent and run automatically.
 
-**Access.** The deployed atlas is **private**: every read — content, version history, deleted items, images — needs a key or a read session, and the app shell holds no content (it is all fetched from the API after unlocking).
+**Access.** The deployed atlas is **private**: every read — content, version history, deleted items, images — needs a sign-in, and the app shell holds no content (it is all fetched from the API after signing in).
+
+**Owner sign-in: passkeys.** The owner signs in with a passkey — Face ID, Touch ID or the device PIN — synced by iCloud Keychain or Google Password Manager. No password, no third-party account, nothing to copy from the hosting settings.
+
+- **First device:** open a one-time setup link (`/#enroll=…`; the token lives in the URL fragment, so it is never sent to a server or logged, and the app removes it from the address bar at once). It expires after 48 hours and works once. A signed-in owner can mint a new one, and can add or remove passkeys under **Explore → This device / Owner tools**.
+- **Staying signed in:** a signed, HttpOnly, Secure, SameSite=Strict session cookie (`ops_owner`, scoped to `/api`) lasts 400 days (the browser maximum) and renews on every visit. It is signed with a secret the app generates and keeps in its own database — never an environment variable — so it survives restarts and deployments, and preview and production never share one. It is valid only while the passkey that opened it is registered: removing a passkey signs that device out everywhere (within 30 seconds on every server instance).
+- **Editing as the owner:** writes are authorized by the session only when they come from the app itself (the `x-ops-client` header, which no other site can send, plus a matching `Origin`), on top of SameSite=Strict.
+- **Sign out:** the top-bar lock or **Explore → Sign out** ends every session on the device, clears the offline copy and sends `Clear-Site-Data: "cache"`.
+
+**Keys (fallback).**
 
 | Credential | Grants | Kept by the browser |
 |---|---|---|
-| `OPS_EDIT_KEY` | Read **and** write. Every mutation (save, delete, restore, upload, caption) checks it on the server, from the `x-ops-key` header only. | In `localStorage` only with *Remember on this device*; otherwise in memory for the tab. |
-| `OPS_READ_KEY` | Read only (optional). Can never write. | Never stored — unlocking opens a read session and the key is discarded. |
+| `OPS_EDIT_KEY` | Read **and** write, from the `x-ops-key` header. | In `localStorage` only with *Remember on this device*; otherwise in memory for the tab. |
+| `OPS_READ_KEY` | Read only (optional; for sharing once approved). Can never write. | Never stored — unlocking opens a read session and the key is discarded. |
 
-- **Read session**: an HttpOnly, Secure, SameSite=Strict cookie scoped to `/api`, holding an HMAC derived from the key used (never the key). It only ever authorizes reads, so images can load without putting a key in a URL. *Remember on this device* makes it last 180 days; otherwise it ends with the browser session. Rotating a key revokes the sessions it opened.
+- **Read session**: an HttpOnly, Secure, SameSite=Strict cookie scoped to `/api`, holding an HMAC derived from the key used (never the key). It only ever authorizes reads. *Remember on this device* makes it last 180 days; otherwise it ends with the browser session.
 - **Private by default, fail-closed**: every Vercel deployment (production and preview) is private unless `OPS_PRIVATE=0` is set deliberately; local development is open unless `OPS_PRIVATE=1`.
-- **Nothing cached where it shouldn't be**: API responses are `Cache-Control: private, no-store`. Images are `private` (this browser only, never a CDN) for a day. The offline copy of the content is written to `localStorage` only on a device unlocked with *Remember on this device*. Locking removes the key, the offline copy and recently viewed, ends the session and sends `Clear-Site-Data: "cache"`. There is no service worker.
+- **Nothing cached where it shouldn't be**: API responses are `Cache-Control: private, no-store`. Images are `private` (this browser only, never a CDN) for a day. The offline copy of the content is written to `localStorage` only on a remembered or passkey-signed-in device. There is no service worker.
 - **Not indexed**: `X-Robots-Tag: noindex, nofollow, noarchive` on every response plus a robots meta tag.
 - **No credentials in URLs, logs or bundles**: keys travel only in a header or a POST body; server logs record only 5xx errors (never headers or bodies); the client bundle contains no environment values.
-- `createdBy`/`updatedBy` are reserved for a multi-user upgrade.
+- Passkeys, the session secret and the setup-link hash live in the existing `app_meta` table (no schema change).
 
 **Security headers** (vercel.json): CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`.
 
@@ -101,7 +110,7 @@ tests/e2e       Playwright + axe-core end-to-end suite (iPhone SE/14 Pro/15 Pro 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string (Neon). **Production** uses the `main` branch; **Preview** deployments use the separate `epic-ops-preview` Neon branch so testing never touches production records. |
-| `OPS_EDIT_KEY` | Key required to edit content (also reads). |
+| `OPS_EDIT_KEY` | Fallback key for editing (also reads). Day-to-day, the owner signs in with a passkey. |
 | `OPS_READ_KEY` | Optional read-only key (≥ 12 characters, different from the edit key). Unset = no read-only access. |
 | `OPS_PRIVATE` | `1` = private, `0` = public. Unset = private on Vercel (production and preview), public locally. Production sets `1` explicitly. |
 
