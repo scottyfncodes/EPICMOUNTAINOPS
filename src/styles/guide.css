@@ -449,3 +449,16 @@
   font-size: 13.5px;
   color: var(--paper-dim);
 }
+.setupcode {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 360px);
+  text-align: left;
+}
+.setupcode .input {
+  font-size: 16px;
+  min-height: 48px;
+}
+.setupcode .signin__go {
+  width: 100%;
+}
