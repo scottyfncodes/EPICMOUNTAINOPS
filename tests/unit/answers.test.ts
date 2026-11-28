@@ -12,10 +12,22 @@ const byId = new Map(seedEntities.map((e) => [e.id, e]))
 const one = () => structuredClone(answers[0])
 
 describe('answer records', () => {
-  it('seeds answers and ships them as content v3', () => {
-    expect(answers.length).toBeGreaterThanOrEqual(5)
-    expect(SEED_VERSION).toBe(3)
-    expect(SEED_UPDATES[3].ids.sort()).toEqual(answers.map((a) => a.id).sort())
+  it('seeds answers: the first six in content v3, the public-page answers in v4', () => {
+    expect(answers.length).toBeGreaterThanOrEqual(18)
+    expect(SEED_VERSION).toBe(4)
+    expect(SEED_UPDATES[3].ids).toHaveLength(6)
+    const shipped = new Set([...SEED_UPDATES[3].ids, ...SEED_UPDATES[4].ids])
+    for (const a of answers) expect(shipped.has(a.id), a.id).toBe(true)
+  })
+
+  it('every v4 item exists, and every public source is a real https page on the store site', () => {
+    for (const id of SEED_UPDATES[4].ids) expect(byId.has(id), id).toBe(true)
+    const pub = seedEntities.filter((e) => e.type === 'source' && e.id.startsWith('src-pub-'))
+    expect(pub.length).toBeGreaterThanOrEqual(8)
+    for (const s of pub) {
+      expect(s.type === 'source' && s.url, s.id).toMatch(/^https:\/\/www\.epicmountaingear\.com\/pages\//)
+      expect(s.type === 'source' && s.authorized, s.id).toBe(false)
+    }
   })
 
   it('every seeded answer validates', () => {
@@ -85,6 +97,12 @@ describe('search puts answers first', () => {
     ['height', 'ans-jrt-height-weight'],
     ['walk-in', 'ans-ski-where-to-start'],
     ['binding', 'ans-astm-reference'],
+    ['season rental', 'ans-season-rental'],
+    ['tune price', 'ans-tune-prices'],
+    ['boot fit', 'ans-boot-fit'],
+    ['epic pass', 'ans-pass-holder'],
+    ['size exchange', 'ans-jrt-size-exchange'],
+    ['address', 'ans-store-locations'],
   ])
     it(`“${q}” → ${id}`, () => expect(runSearch(index, q)[0]?.id).toBe(id))
 })
