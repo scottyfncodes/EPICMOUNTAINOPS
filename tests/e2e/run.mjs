@@ -121,6 +121,7 @@ async function newPage(browser, deviceOrViewport, base, extra = {}) {
     if (m.type() !== 'error') return
     const t = m.text()
     if (/401 \(Unauthorized\)/.test(t)) return // expected in auth tests
+    if ((m.location()?.url || '').startsWith('https://vercel.live/')) return // Vercel's preview toolbar, injected on previews only — not the app
     errors.push(t)
   })
   return { ctx, page, errors }
@@ -501,7 +502,12 @@ async function reviewSuite(browser, base) {
   ok('status changed deliberately with source', cam.status === 'observed' && /First-hand/.test(cam.source), targetId)
   const v = (await api(base, '/api/versions?id=' + encodeURIComponent(targetId))).body.versions[0]
   ok('change recorded in history', /Unverified → Observed: Seen at the bench/.test(v.note || ''))
-  const qCard = page.locator('.notecard--question:not(.is-resolved)').first()
+  // Resolve a question this run created — never seeded content (remote runs share a database).
+  const now = new Date().toISOString()
+  const ownQ = { id: `note-e2e-${Date.now().toString(36)}`, type: 'note', kind: 'question', title: `${RUN_TAG} question to resolve`, status: 'unverified', links: [], resolved: false, createdAt: now, updatedAt: now }
+  await api(base, '/api/entities', jsonPost({ entity: ownQ }))
+  await page.goto(base + '/review', { waitUntil: 'networkidle' })
+  const qCard = page.locator('.notecard--question:not(.is-resolved)', { hasText: RUN_TAG }).first()
   const qId = await qCard.getAttribute('id')
   await qCard.locator('button', { hasText: 'Answer' }).tap()
   await page.locator(`#ans-${qId}`).fill('E2E acceptance answer')
