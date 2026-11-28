@@ -70,9 +70,19 @@ describe('trade-in policy', () => {
     expect(tradeCredit(trade({ age: 'y3', originalCents: 20000 }), P)).toMatchObject({ cents: 8000, kind: 'policy', basis: '40% of $200.00 · Year 3' })
   })
 
-  it('never assumes eligibility for used, other-store, older or unknown equipment', () => {
+  it('used purchases from us earn the same tiers (public Junior Trade page), unless the owner turns that off', () => {
+    expect(tradeCredit(trade({ origin: 'used-from-us', age: 'y1-2', originalCents: 16499 }), P)).toMatchObject({ cents: 8250, kind: 'policy' })
+    const off = { ...P, includesUsed: false }
+    expect(tradeCredit(trade({ origin: 'used-from-us', age: 'y1-2', originalCents: 16499 }), off)).toMatchObject({ cents: null, kind: 'unresolved' })
+    // A policy saved before the field existed follows the public page.
+    const { includesUsed: _, ...legacy } = P
+    expect(tradeCredit(trade({ origin: 'used-from-us', age: 'y3', originalCents: 10000 }), legacy)).toMatchObject({ cents: 4000 })
+    expect(validatePolicy({ tiers: P.tiers }).includesUsed).toBe(true)
+    expect(validatePolicy({ tiers: P.tiers, includesUsed: false }).includesUsed).toBe(false)
+  })
+
+  it('never assumes eligibility for other-store, older or unknown equipment', () => {
     for (const t of [
-      trade({ origin: 'used-from-us', age: 'y1-2', originalCents: 10000 }),
       trade({ origin: 'elsewhere', age: 'y1-2', originalCents: 10000 }),
       trade({ origin: 'unsure', age: 'y1-2', originalCents: 10000 }),
       trade({ age: 'older', originalCents: 10000 }),

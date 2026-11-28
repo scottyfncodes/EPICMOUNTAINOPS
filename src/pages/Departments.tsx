@@ -12,6 +12,7 @@ import { RouteMap } from '../components/RouteMap'
 import { Emblem, IllustrativeBanner, Meta, NodeGlyph, PageHeader, RefChip, RichText, Section, SourceLine, StatusBadge } from '../components/ui'
 import { ACCENTS, hrefFor, needsAttention } from '../lib/meta'
 import { useCaptureTarget } from '../lib/capture'
+import { useAnswerStatus } from '../lib/programs'
 import { pushRecent, useAtlas, useStore } from '../lib/store'
 import { NotFound } from './NotFound'
 
@@ -75,6 +76,7 @@ export function DepartmentHub() {
   }, [dept?.id])
   useCaptureTarget(dept ? { type: 'department', id: dept.id, label: dept.title } : null)
 
+  const statusOf = useAnswerStatus()
   if (!dept || dept.type !== 'department') return <NotFound />
 
   const workflows = atlas.workflowsForDepartment(dept.id)
@@ -130,7 +132,7 @@ export function DepartmentHub() {
           </h2>
           <ChoiceList
             label="Common questions"
-            items={answers.map((a) => ({ key: a.id, to: hrefFor(a), title: a.title, detail: <TrustBadge status={a.status} />, lead: <Icon name="question" size={18} /> }))}
+            items={answers.map((a) => ({ key: a.id, to: hrefFor(a), title: a.title, detail: <TrustBadge status={statusOf(a)} />, lead: <Icon name="question" size={18} /> }))}
           />
         </section>
       )}

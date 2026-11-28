@@ -138,6 +138,17 @@ export function buildDocs(atlas: Atlas): SearchDoc[] {
           where: names(e.departmentIds).join(', ') || 'Answer',
         })
         break
+      case 'program':
+        docs.push({
+          ...common,
+          id: e.id,
+          kind: 'program',
+          title: e.title,
+          aka: e.kind,
+          body: join(e.summary, e.description, e.locations, e.terms.flatMap((t) => [t.label, t.eligibility || '', ...t.rules, ...t.exclusions])),
+          where: names(e.departmentIds).join(', ') || 'Program',
+        })
+        break
       case 'source':
         docs.push({
           ...common,
@@ -177,7 +188,7 @@ export type SearchHit = SearchDoc & { score: number; terms: string[] }
  * Answers are what someone with a customer in front of them needs, so they
  * rank ahead of the structure that explains them (steps, workflows, terms).
  */
-const KIND_WEIGHT: Partial<Record<ResultKind, number>> = { answer: 2.5, glossary: 1.2, source: 0.6, note: 0.7 }
+const KIND_WEIGHT: Partial<Record<ResultKind, number>> = { answer: 2.5, program: 2, glossary: 1.2, source: 0.6, note: 0.7 }
 
 export function runSearch(ms: MiniSearch<SearchDoc>, q: string, limit = 60): SearchHit[] {
   const query = q.trim()

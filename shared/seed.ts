@@ -23,6 +23,8 @@ import type {
   System,
   Workflow,
   Answer,
+  Program,
+  ProgramTerm,
 } from './types'
 
 const T = '2026-11-04T12:00:00.000Z'
@@ -1414,7 +1416,7 @@ const service: Department = {
 }
 
 const pubAnswerBase = { ...answerBase, createdAt: T4, updatedAt: T4, status: 'unverified' as const, illustrative: false }
-const CONFIRM = 'Public pages change. Confirm current prices and terms with a lead before quoting them as policy.'
+const CONFIRM = 'Checked against the public store page on Nov 28, 2026. If a customer has seen something different, check the page again or ask a lead.'
 const RENTALS = ['dept-ski', 'dept-snowboard']
 
 const publicAnswers: Answer[] = [
@@ -1738,7 +1740,452 @@ const publicGlossary: GlossaryEntry[] = [
   },
 ]
 
-export const SEED_VERSION = 4
+
+/* ------------------------------------------------------------------ */
+/* Content v5 — verification, bikes, programs & seasons               */
+/* ------------------------------------------------------------------ */
+const T5 = '2026-11-28T21:00:00.000Z'
+
+/* The store's own public pages are authorized sources for exactly what they
+   state. Answers that restate only those pages are Verified against them. */
+const AUTHORIZED_NOTE = 'The store’s official public page: authorized for exactly what it states, as of the date read.'
+for (const src of publicSources) Object.assign(src, { authorized: true, status: 'verified', updatedAt: T5, lastVerifiedAt: T5, notes: AUTHORIZED_NOTE })
+const jrtWebsite = sources.find((x) => x.id === 'src-jrt-website')!
+Object.assign(jrtWebsite, { authorized: true, status: 'verified', updatedAt: T5, lastVerifiedAt: T5, notes: AUTHORIZED_NOTE })
+
+const SAY: Record<string, string> = {
+  'ans-jrt-package':
+    'Every Junior Trade package comes with skis or a snowboard, boots, bindings, the binding release check and adjustment, and a wax — plus free size swaps all season. Used packages start at $164.99, and new ones at $279.99 for skis.',
+  'ans-jrt-size-exchange': 'Yes — size swaps during the season are free. Bring the gear in whenever they outgrow it and we’ll move them up a size.',
+  'ans-jrt-sizes':
+    'Junior Trade covers skis from 80 to 160 cm and snowboards from 90 to 145 cm, with boots to match. If they’re bigger than that, we’ll set them up with adult equipment instead.',
+  'ans-jrt-appointments':
+    'We really recommend booking, because walk-ins wait until the booked appointments are seen. Each appointment is for one child, so book one for each of your kids.',
+  'ans-jrt-trade-in':
+    'When your child outgrows their gear, bring it back and you get 50% of what you paid toward the next size — whether you bought it new or used, and even if you’ve had it more than a year.',
+  'ans-season-rental':
+    'A season rental is $149 for the Sport package or $249 for Demo, for skis or a snowboard. Boots, bindings and poles are included, and you keep it all season.',
+  'ans-season-return': 'Bring it back to this store by May 1. The deposit we take at pickup covers anything that’s lost or damaged.',
+  'ans-season-sizes': 'Season rentals start at 135 cm skis and 130 cm boards. For smaller kids, Junior Trade is usually the better deal.',
+  'ans-day-rental-discounts': 'Booking online ahead saves up to 20%, and Epic Pass holders get 20% off rentals.',
+  'ans-tune-prices':
+    'A Performance Tune is $59, a Professional Tune with base repair is $79, and a wax starts at $23. We aim to have it back to you within three days.',
+  'ans-boot-fit':
+    'The basic fitting is included. Performance Fit is $85 and adds a footbed and unlimited adjustments; Premium Fit is $210 with a custom footbed. Both of those come with our Performance Guarantee.',
+  'ans-performance-guarantee':
+    'If it isn’t right, bring it back within three uses and a year of buying it. We’ll fix the fit or exchange it — you’d only pay the difference if the new one costs more.',
+  'ans-pass-holder':
+    'With your 2026/27 Epic Pass you get 20% off rentals and tune discounts — just show your pass or the confirmation email when you pay. A few things are excluded, like Junior Trade packages, demo gear and bikes.',
+  'ans-store-locations':
+    'We have seven stores: Aurora, Boulder, Colorado Springs, Frisco, Littleton, Park Meadows in Lone Tree, and Westminster.',
+}
+
+/* ---------------- Bike shop (public pages) ---------------- */
+const bikeSources: Source[] = [
+  pub('src-pub-bike-services', 'Bike shop services — public page', 'bike-shop-services', 'Bike tunes and prices, repairs, the e-bike tax credit and post-purchase perks.'),
+  pub('src-pub-tune-for-life', 'Tune for Life — public page', 'tune-for-life', 'Free annual adjustment and tune-up for new bikes: what’s included, the window and participating stores.'),
+  pub('src-pub-bike-jrt', 'Bike Junior Trade — public page', 'junior-trade-bike', 'How Bike Junior Trade works.'),
+  pub('src-pub-trek-financing', 'Trek Financing — public page', 'trek-financing', 'Trek Financing (Citizens Pay): offers and terms.'),
+].map((x) => ({ ...x, createdAt: T5, updatedAt: T5, authorized: true, status: 'verified' as const, lastVerifiedAt: T5, notes: AUTHORIZED_NOTE }))
+
+const bikes: Department = {
+  id: 'dept-bike',
+  type: 'department',
+  code: 'BKE',
+  accent: 'glacier',
+  emblem: 'none',
+  order: 5,
+  title: 'Bike Shop',
+  tagline: 'Bike tunes, repairs, Tune for Life & kids’ bikes',
+  summary: 'Bike tune-ups and repairs, the free Tune for Life on new bikes, Bike Junior Trade and financing.',
+  description: 'Built from the public Epic Mountain Gear bike pages (read 28 Nov 2026). No bike workflows have been captured yet.',
+  sections: [],
+  responsibilities: ['Bike tune-ups and repairs, with a free estimate', 'Free fit and adjustments on bikes bought in store', 'Bike Junior Trade assessments', 'Explaining Tune for Life and financing'],
+  status: 'verified',
+  illustrative: false,
+  createdAt: T5,
+  updatedAt: T5,
+  lastVerifiedAt: T5,
+  sourceIds: ['src-pub-bike-services', 'src-pub-tune-for-life'],
+}
+
+const bikeBase = { ...answerBase, createdAt: T5, updatedAt: T5, status: 'verified' as const, lastVerifiedAt: T5, illustrative: false, departmentIds: ['dept-bike'] }
+const bikeAnswers: Answer[] = [
+  {
+    ...bikeBase,
+    id: 'ans-bike-tunes',
+    type: 'answer',
+    title: 'How much is a bike tune-up?',
+    aka: ['bike tune', 'tune up', 'bike service', 'overhaul', 'basic tune', 'expert tune', 'pro tune'],
+    answer:
+      'As published: Basic Tune-up $100 (adjustments, alignment, lube, wheel truing, safety check); Expert Tune-up $150 (Basic plus a drivetrain clean); Pro Tune-up $350, a full overhaul that adds new cables and housing, bearings, freehub service, bar tape and suspension maintenance.',
+    rules: ['Repairs are assessed and quoted by a tech, with a free estimate.', 'The shop works on all makes and models, including brands it doesn’t carry.'],
+    sayThis: 'The Basic tune-up is $100, the Expert with a drivetrain clean is $150, and the Pro overhaul is $350. If something’s broken, we’ll give you a free estimate first.',
+    escalation: CONFIRM,
+    sourceIds: ['src-pub-bike-services'],
+    links: [{ type: 'answer', id: 'ans-bike-tune-for-life' }],
+  },
+  {
+    ...bikeBase,
+    id: 'ans-bike-tune-for-life',
+    type: 'answer',
+    title: 'The customer bought a new bike from us. Do they get free tune-ups?',
+    aka: ['tune for life', 'free tune', 'free tune-up', 'annual tune', 'free adjustment', 'new bike perks'],
+    answer:
+      'Yes, under Tune for Life: a new bike bought at a participating store gets a free annual adjustment and one free tune-up a year for as long as they own it. The free tune-up has to be scheduled between October 1 and January 31. Parts, and the labor to fit them, cost extra.',
+    rules: [
+      'Participating stores: Aurora, Westminster, Littleton, Colorado Springs, Park Meadows and Boulder. Bikes bought at any of them can be tuned at any of them.',
+      'Original purchaser only; proof of purchase may be required. Appointments may be needed.',
+      'Can upgrade at a lower cost: Expert Tune pay $40, Pro Tune pay $260.',
+    ],
+    exclusions: ['Used bikes', 'Bikes bought at Frisco — and Frisco doesn’t do the free tune for bikes bought elsewhere'],
+    sayThis: 'Yes — because you bought it new here, you get a free tune-up every year between October and January, plus free adjustments anytime. Parts are extra.',
+    escalation: CONFIRM,
+    sourceIds: ['src-pub-tune-for-life', 'src-pub-bike-services'],
+    programIds: ['prog-tune-for-life'],
+    links: [{ type: 'answer', id: 'ans-bike-tunes' }],
+  },
+  {
+    ...bikeBase,
+    id: 'ans-bike-guarantee',
+    type: 'answer',
+    title: 'The customer isn’t happy with the bike they just bought. What can we do?',
+    aka: ['bike return', 'bike guarantee', 'wrong bike', '30 day', 'bike fit', 'free adjustment'],
+    answer:
+      'Every bike bought in store comes with a free basic fit and free adjustments anytime during store hours. Under the 30-day Performance Guarantee, if they aren’t satisfied they can bring it back within 30 days in like-new condition and the team will find a bike that suits them better.',
+    sayThis: 'Bring it back within 30 days in like-new condition and we’ll find you a bike that fits you better. And adjustments are always free.',
+    escalation: CONFIRM,
+    sourceIds: ['src-pub-guarantee', 'src-pub-bike-services'],
+    links: [{ type: 'glossary', id: 'gl-performance-guarantee' }],
+  },
+  {
+    ...bikeBase,
+    id: 'ans-bike-junior-trade',
+    type: 'answer',
+    title: 'How does Bike Junior Trade work?',
+    aka: ['kids bike', 'bike trade in', 'outgrew bike', 'balance bike', 'junior bike'],
+    answer:
+      'Families buy a two-wheel kids’ pedal bike. When the child outgrows it, they bring it back and get up to 50% of the purchase price back, based on the mechanic’s assessment, toward the next one. Which bikes are available varies by store.',
+    rules: ['The credit is “up to” 50%: it depends on the mechanic’s assessment, unlike ski and snowboard Junior Trade.'],
+    sayThis: 'Buy their bike here, and when they outgrow it you can get up to half the price back toward the next size — our mechanics check it over to set the amount.',
+    escalation: CONFIRM,
+    departmentIds: ['dept-bike', 'dept-jr-trades'],
+    sourceIds: ['src-pub-bike-jrt'],
+    links: [{ type: 'answer', id: 'ans-jrt-trade-in' }],
+  },
+  {
+    ...bikeBase,
+    id: 'ans-trek-financing',
+    type: 'answer',
+    title: 'Can the customer pay over time?',
+    aka: ['financing', 'pay later', 'monthly payments', 'Citizens Pay', 'Trek financing', '0% APR'],
+    answer:
+      'Yes, with Trek Financing (a Citizens Pay line of credit), subject to credit approval, for skis, boards and bikes. Offers include 0% APR for 12 months then 15.99% for the remaining term; terms run 24–36 months, with $0 down and an instant decision.',
+    rules: ['The first purchase must include equipment and meet a minimum of $199–$499.', 'Promotional rates depend on creditworthiness; the standard rate is 29.99% APR.'],
+    sayThis: 'You can spread it out with Trek Financing — no money down, an instant decision, and offers as low as 0% for the first year, subject to credit approval.',
+    escalation: 'For anything beyond the published offers, point the customer to the Citizens Pay terms. Don’t advise on credit.',
+    departmentIds: ['dept-bike', 'dept-service'],
+    sourceIds: ['src-pub-trek-financing'],
+    programIds: ['prog-trek-financing'],
+    links: [],
+  },
+  {
+    ...bikeBase,
+    id: 'ans-ebike-credit',
+    type: 'answer',
+    title: 'Is there a discount on e-bikes?',
+    aka: ['e-bike', 'ebike', 'electric bike', 'tax credit', 'Colorado credit', '$225'],
+    answer: 'The bike shop page offers $225 off an e-bike with proof of Colorado residency, through the Colorado E-Bike Tax Credit, available in store now.',
+    sayThis: 'If you live in Colorado, you can get $225 off an e-bike — just bring proof of residency.',
+    escalation: 'How the credit is applied at the register hasn’t been captured. Ask a lead.',
+    sourceIds: ['src-pub-bike-services'],
+    programIds: ['prog-ebike-credit'],
+    links: [],
+  },
+]
+
+/* ---------------- Programs & seasons ---------------- */
+const P_EXCLUDED = [
+  'Ski & snowboard clearance',
+  'Test and demo equipment',
+  'Junior Trade ski & snowboard packages',
+  'Oakley META and Insta360 products',
+  'All bicycles',
+]
+const term = (t: Omit<ProgramTerm, 'status' | 'lastVerifiedAt'>): ProgramTerm => ({ status: 'verified', lastVerifiedAt: T5, ...t })
+const progBase = { status: 'verified' as const, illustrative: false, createdAt: T5, updatedAt: T5, lastVerifiedAt: T5 }
+
+const programs: Program[] = [
+  {
+    ...progBase,
+    id: 'prog-black-friday',
+    type: 'program',
+    kind: 'promotion',
+    title: 'Black Friday – Cyber Monday',
+    summary: 'Epic Pass holders save 20% on select winter gear, and every shopper spending $250 or more gets a $50 gift card — in store only.',
+    departmentIds: ['dept-ski', 'dept-snowboard', 'dept-service'],
+    locations: 'All seven stores, in store only',
+    sourceIds: ['src-pub-pass-holder', 'src-pub-locations'],
+    terms: [
+      term({
+        id: 'bf-2026',
+        label: 'Black Friday 2026',
+        from: '2026-11-27',
+        to: '2026-11-30',
+        eligibility: '20% off: 2026/27 Epic Pass holders, with the pass or the purchase confirmation email. Gift card: anyone spending $250 or more in store.',
+        rules: [
+          'Pass holders save 20% on select winter gear: this season’s select skis, boards, apparel and more.',
+          'Spend $250 or more in store and get a $50 gift card.',
+          'In store only, at any of the seven stores.',
+          'Restrictions and exclusions may apply — see an associate for complete details.',
+        ],
+        exclusions: P_EXCLUDED,
+        sourceIds: ['src-pub-pass-holder', 'src-pub-locations'],
+      }),
+    ],
+  },
+  {
+    ...progBase,
+    id: 'prog-pass-holder',
+    type: 'program',
+    kind: 'seasonal',
+    title: 'Epic Pass holder benefits',
+    summary: 'What a current Epic Pass gets at the stores, and what it doesn’t.',
+    departmentIds: ['dept-ski', 'dept-snowboard', 'dept-service', 'dept-jr-trades'],
+    locations: 'All seven stores',
+    sourceIds: ['src-pub-pass-holder', 'src-pub-day-rentals', 'src-pub-tunes'],
+    terms: [
+      term({
+        id: '2026-27',
+        label: '2026–27 season',
+        eligibility: 'A 2026/27 Epic Pass at the time of purchase, shown as the physical pass or the purchase confirmation email.',
+        rules: [
+          '20% off gear rentals with Epic Mountain Rewards.',
+          '50% off one Edge & Wax and one free machine wax per year.',
+          'No valid proof of purchase may mean no benefit.',
+        ],
+        exclusions: [...P_EXCLUDED, 'Season rentals (Epic Mountain Rewards don’t apply)'],
+        sourceIds: ['src-pub-pass-holder', 'src-pub-day-rentals', 'src-pub-tunes', 'src-pub-season-rentals'],
+      }),
+    ],
+  },
+  {
+    ...progBase,
+    id: 'prog-season-rentals',
+    type: 'program',
+    kind: 'seasonal',
+    title: 'Season ski & board rentals',
+    summary: 'Ski or snowboard equipment for the whole winter, picked up and returned at the same store.',
+    departmentIds: ['dept-ski', 'dept-snowboard'],
+    locations: 'All seven stores (and select Breeze locations)',
+    sourceIds: ['src-pub-season-rentals'],
+    terms: [
+      term({
+        id: '2026-27',
+        label: '2026–27 season',
+        to: '2027-05-01',
+        eligibility: 'Anyone; sizes start at 135 cm skis and 130 cm boards.',
+        rules: [
+          'Sport Ski or Sport Snowboard $149 a year; Demo Ski or Demo Snowboard $249 a year.',
+          'Boots, bindings and ski poles included; own boots welcome.',
+          'Bring a credit card and ski or snowboard socks to pickup. A deposit is taken.',
+          'Same price whenever in the season; first come, first served.',
+          'Return to the same store by May 1, 2027.',
+        ],
+        exclusions: ['Epic Mountain Rewards'],
+        sourceIds: ['src-pub-season-rentals'],
+      }),
+    ],
+  },
+  {
+    ...progBase,
+    id: 'prog-junior-trade',
+    type: 'program',
+    kind: 'permanent',
+    title: 'Junior Trade (ski & snowboard)',
+    summary: 'Kids’ ski and snowboard packages the family owns while they fit, traded in for 50% toward the next size.',
+    departmentIds: ['dept-jr-trades'],
+    locations: 'All seven stores',
+    sourceIds: ['src-pub-jrt-program', 'src-jrt-website'],
+    workflowIds: ['wf-jrt-fitting', 'wf-jrt-out-of-stock'],
+    terms: [
+      term({
+        id: 'current',
+        label: 'Current terms',
+        eligibility: 'Kids in the Junior Trade size ranges: skis 80–160 cm, snowboards 90–145 cm.',
+        rules: [
+          'Packages: skis or snowboard, boots, bindings, ASTM and friction wax. Used from $164.99; new ski from $279.99; new snowboard $309.99 or $359.99.',
+          'Trade-in: 50% of the original purchase price toward a bigger size — bought new or used, even when kept more than one year.',
+          'No return deadline; gear can be passed down to siblings.',
+          'Free in-season size exchanges.',
+          'One child per appointment; walk-ins queue after appointments.',
+        ],
+        exclusions: ['Epic Pass holder discounts'],
+        sourceIds: ['src-pub-jrt-program', 'src-jrt-website'],
+      }),
+    ],
+  },
+  {
+    ...progBase,
+    id: 'prog-tune-for-life',
+    type: 'program',
+    kind: 'seasonal',
+    title: 'Tune for Life — free annual bike tune-up',
+    summary: 'New bikes bought at a participating store get one free tune-up a year, scheduled in the cycling off-season.',
+    departmentIds: ['dept-bike'],
+    locations: 'Aurora, Westminster, Littleton, Colorado Springs, Park Meadows, Boulder — not Frisco',
+    recurStart: '10-01',
+    recurEnd: '01-31',
+    reviewLeadDays: 30,
+    sourceIds: ['src-pub-tune-for-life'],
+    terms: [
+      term({
+        id: '2026-27',
+        label: '2026–27 off-season',
+        from: '2026-10-01',
+        to: '2027-01-31',
+        eligibility: 'The original purchaser of a NEW bike bought at a participating Front Range store. Proof of purchase may be required.',
+        rules: [
+          'One free tune-up a year, scheduled October 1 – January 31; appointments may be required.',
+          'Includes on-the-bike, brake, shifting and headset adjustments, wheel truing, frame wipe-down, e-bike software updates and a 25-point safety check.',
+          'Free adjustments anytime.',
+          'Parts, and the labor to install them, are extra.',
+          'Upgrade for less: Expert Tune pay $40, Pro Tune pay $260.',
+        ],
+        exclusions: ['Used bikes', 'Bikes bought at Frisco', 'Not transferable'],
+        sourceIds: ['src-pub-tune-for-life'],
+      }),
+    ],
+  },
+  {
+    ...progBase,
+    id: 'prog-ebike-credit',
+    type: 'program',
+    kind: 'promotion',
+    title: 'Colorado e-bike credit — $225 off',
+    summary: '$225 off an e-bike with proof of Colorado residency, through the Colorado E-Bike Tax Credit.',
+    departmentIds: ['dept-bike'],
+    locations: 'In store',
+    sourceIds: ['src-pub-bike-services'],
+    terms: [
+      term({
+        id: 'current',
+        label: 'Current offer',
+        eligibility: 'Colorado residents, with proof of residency.',
+        rules: ['$225 off the next e-bike purchase.', 'Available in store now; no end date published.'],
+        exclusions: [],
+        sourceIds: ['src-pub-bike-services'],
+      }),
+    ],
+  },
+  {
+    ...progBase,
+    id: 'prog-trek-financing',
+    type: 'program',
+    kind: 'permanent',
+    title: 'Trek Financing',
+    summary: 'Pay over time with a Citizens Pay line of credit, subject to credit approval.',
+    departmentIds: ['dept-bike', 'dept-service'],
+    sourceIds: ['src-pub-trek-financing'],
+    terms: [
+      term({
+        id: 'current',
+        label: 'Current offers',
+        eligibility: 'Subject to credit approval; the account must be in good standing.',
+        rules: [
+          'Offers by creditworthiness and term: 0% APR for 3 months; 7.99%–19.99% APR for 24 months; or 0% for 12 months then 15.99% for 24 months (36 in total).',
+          'After the promotional term, 29.99% APR until paid in full.',
+          '$0 down and an instant credit decision.',
+          'First purchase must include equipment, minimum $199–$499; later purchases minimum $99.',
+          'Late fees up to $8, up to six times a year.',
+        ],
+        exclusions: [],
+        sourceIds: ['src-pub-trek-financing'],
+      }),
+    ],
+  },
+]
+
+/* A Black Friday answer: shows how an answer about a promotion stops being
+   current on its own once the promotion ends. */
+const blackFridayAnswer: Answer = {
+  ...answerBase,
+  createdAt: T5,
+  updatedAt: T5,
+  status: 'verified',
+  lastVerifiedAt: T5,
+  illustrative: false,
+  id: 'ans-black-friday',
+  type: 'answer',
+  title: 'Is there a Black Friday deal?',
+  aka: ['black friday', 'cyber monday', 'sale', 'deal', 'gift card', 'holiday sale', 'promotion'],
+  answer:
+    'Through November 30, 2026, Epic Pass holders save 20% on select winter gear, and anyone who spends $250 or more in store gets a $50 gift card. In store only, at all seven stores; the usual pass holder exclusions apply.',
+  rules: ['20% off needs a 2026/27 Epic Pass, shown as the pass or the confirmation email.'],
+  exclusions: P_EXCLUDED,
+  sayThis: 'Through Monday, pass holders get 20% off select winter gear, and if you spend $250 or more you’ll get a $50 gift card.',
+  escalation: 'Which items are “select” isn’t listed publicly. Check with a lead.',
+  departmentIds: ['dept-ski', 'dept-snowboard', 'dept-service'],
+  programIds: ['prog-black-friday'],
+  sourceIds: ['src-pub-pass-holder', 'src-pub-locations'],
+  links: [{ type: 'answer', id: 'ans-pass-holder' }],
+}
+
+/* Verify the public-page answers; tie answers to the programs they rely on. */
+const PROGRAM_OF: Record<string, string[]> = {
+  'ans-jrt-package': ['prog-junior-trade'],
+  'ans-jrt-size-exchange': ['prog-junior-trade'],
+  'ans-jrt-sizes': ['prog-junior-trade'],
+  'ans-jrt-appointments': ['prog-junior-trade'],
+  'ans-jrt-trade-in': ['prog-junior-trade'],
+  'ans-season-rental': ['prog-season-rentals'],
+  'ans-season-return': ['prog-season-rentals'],
+  'ans-season-sizes': ['prog-season-rentals'],
+  'ans-day-rental-discounts': ['prog-pass-holder'],
+  'ans-pass-holder': ['prog-pass-holder'],
+}
+const verifiedAnswers = [...publicAnswers, tradeIn]
+for (const a of verifiedAnswers) {
+  Object.assign(a, { status: 'verified', lastVerifiedAt: T5, updatedAt: T5, sayThis: SAY[a.id] })
+  if (PROGRAM_OF[a.id]) a.programIds = PROGRAM_OF[a.id]
+}
+Object.assign(tradeIn, {
+  escalation: 'Condition requirements and how the original price is looked up haven’t been captured. Ask a lead for anything unusual.',
+  links: [...tradeIn.links, { type: 'answer', id: 'ans-bike-junior-trade' }],
+})
+const passHolder = publicAnswers.find((a) => a.id === 'ans-pass-holder')!
+passHolder.departmentIds = [...passHolder.departmentIds, 'dept-bike']
+passHolder.links = [...passHolder.links, { type: 'answer', id: 'ans-black-friday' }]
+const perf = publicAnswers.find((a) => a.id === 'ans-performance-guarantee')!
+perf.links = [...perf.links, { type: 'answer', id: 'ans-bike-guarantee' }]
+
+/* The Toolkit question is settled: used purchases now earn the tiers. */
+const policyNote = publicNotes.find((x) => x.id === 'q-toolkit-policy-public')!
+Object.assign(policyNote, {
+  updatedAt: T5,
+  resolved: true,
+  title: 'Toolkit trade-in credit for used purchases',
+  body: 'The Toolkit credited only equipment bought new from us. The public Junior Trade page (read 28 Nov 2026) says equipment bought new or used earns 50% of the original purchase price, “even if you keep it for more than one year”.',
+  answer:
+    'Done 28 Nov 2026: equipment first bought used from us now earns the same tiers (Toolkit → Trade-in policy, “Include equipment first bought used from us”). The 50% / 40% age tiers are the owner’s and don’t contradict the public page, which only says the 50% credit still applies after the first year.',
+})
+
+const bikeGlossary: GlossaryEntry[] = [
+  {
+    ...g('gl-tune-for-life', 'Tune for Life', 'process', 'A free annual bike adjustment and one free tune-up a year, for as long as the original buyer owns a new bike bought at a participating store. The tune-up is scheduled October 1 – January 31.', {
+      departmentIds: ['dept-bike'],
+    }),
+    status: 'verified',
+    illustrative: false,
+    lastVerifiedAt: T5,
+    sourceIds: ['src-pub-tune-for-life'],
+    createdAt: T5,
+    updatedAt: T5,
+  },
+]
+for (const gl of publicGlossary) Object.assign(gl, { status: 'verified', lastVerifiedAt: T5, updatedAt: T5 })
+
+export const SEED_VERSION = 5
 
 export const SEED_UPDATES: Record<number, { note: string; ids: string[] }> = {
   2: {
@@ -1786,20 +2233,42 @@ export const SEED_UPDATES: Record<number, { note: string; ids: string[] }> = {
       ...publicGlossary.map((x) => x.id),
     ],
   },
+  5: {
+    note: 'Verified public-page answers, Bike Shop, programs & seasons',
+    ids: [
+      ...publicSources.map((x) => x.id),
+      jrtWebsite.id,
+      ...bikeSources.map((x) => x.id),
+      bikes.id,
+      ...verifiedAnswers.map((a) => a.id),
+      ...bikeAnswers.map((a) => a.id),
+      blackFridayAnswer.id,
+      ...programs.map((p) => p.id),
+      policyNote.id,
+      ...publicGlossary.map((x) => x.id),
+      ...bikeGlossary.map((x) => x.id),
+    ],
+  },
 }
 
 export const seedEntities: Entity[] = [
   ...sources,
   ...publicSources,
+  ...bikeSources,
   ...systems,
   ...equipment,
   ...workflows,
   ...departments,
   service,
+  bikes,
   ...glossary,
   ...publicGlossary,
+  ...bikeGlossary,
   ...notes,
   ...publicNotes,
   ...answers,
   ...publicAnswers,
+  ...bikeAnswers,
+  blackFridayAnswer,
+  ...programs,
 ]

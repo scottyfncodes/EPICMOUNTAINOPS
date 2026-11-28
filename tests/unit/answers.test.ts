@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SEED_UPDATES, SEED_VERSION, seedEntities } from '../../shared/seed'
-import type { Answer, Entity } from '../../shared/types'
+import type { Answer, Entity, Source } from '../../shared/types'
 import { integrityReport, validateAnswer, validateEntityShape, ValidationError } from '../../shared/validate'
 import { parentOf } from '../../src/components/AppShell'
 import { trustOf } from '../../src/components/Trust'
@@ -12,22 +12,24 @@ const byId = new Map(seedEntities.map((e) => [e.id, e]))
 const one = () => structuredClone(answers[0])
 
 describe('answer records', () => {
-  it('seeds answers: the first six in content v3, the public-page answers in v4', () => {
-    expect(answers.length).toBeGreaterThanOrEqual(18)
-    expect(SEED_VERSION).toBe(4)
+  it('seeds answers: the first six in content v3, public-page answers in v4 and v5', () => {
+    expect(answers.length).toBeGreaterThanOrEqual(25)
+    expect(SEED_VERSION).toBe(5)
     expect(SEED_UPDATES[3].ids).toHaveLength(6)
-    const shipped = new Set([...SEED_UPDATES[3].ids, ...SEED_UPDATES[4].ids])
+    const shipped = new Set([...SEED_UPDATES[3].ids, ...SEED_UPDATES[4].ids, ...SEED_UPDATES[5].ids])
     for (const a of answers) expect(shipped.has(a.id), a.id).toBe(true)
   })
 
-  it('every v4 item exists, and every public source is a real https page on the store site', () => {
-    for (const id of SEED_UPDATES[4].ids) expect(byId.has(id), id).toBe(true)
+  it('every v4/v5 item exists; only the store’s own public pages are authorized sources', () => {
+    for (const v of [4, 5]) for (const id of SEED_UPDATES[v].ids) expect(byId.has(id), id).toBe(true)
     const pub = seedEntities.filter((e) => e.type === 'source' && e.id.startsWith('src-pub-'))
-    expect(pub.length).toBeGreaterThanOrEqual(8)
-    for (const s of pub) {
-      expect(s.type === 'source' && s.url, s.id).toMatch(/^https:\/\/www\.epicmountaingear\.com\/pages\//)
-      expect(s.type === 'source' && s.authorized, s.id).toBe(false)
+    expect(pub.length).toBeGreaterThanOrEqual(12)
+    for (const s of seedEntities.filter((e): e is Source => e.type === 'source')) {
+      if (s.authorized) expect(s.url, s.id).toMatch(/^https:\/\/www\.epicmountaingear\.com\/pages\//)
     }
+    for (const s of pub) expect(s.type === 'source' && s.authorized, s.id).toBe(true)
+    expect((byId.get('src-jrt-field-notes') as Source).authorized).toBe(false)
+    expect((byId.get('src-starter') as Source).authorized).toBe(false)
   })
 
   it('every seeded answer validates', () => {
@@ -51,11 +53,20 @@ describe('answer records', () => {
 })
 
 describe('seeded answers are honest', () => {
-  it('none is verified and none carries customer wording', () => {
+  it('Verified only when every source is an authorized public page — and only then with customer wording', () => {
+    const verified = answers.filter((a) => a.status === 'verified')
+    expect(verified.length).toBeGreaterThanOrEqual(20)
     for (const a of answers) {
-      expect(a.status, a.id).not.toBe('verified')
-      expect(a.sayThis, a.id).toBeUndefined()
+      const srcs = (a.sourceIds || []).map((id) => byId.get(id) as Source)
+      if (a.status === 'verified') {
+        expect(srcs.length, a.id).toBeGreaterThan(0)
+        for (const s of srcs) expect(s.authorized, `${a.id} → ${s.id}`).toBe(true)
+        expect(a.sayThis?.trim(), a.id).toBeTruthy()
+        expect(a.illustrative, a.id).toBe(false)
+      } else expect(a.sayThis, a.id).toBeUndefined()
     }
+    // Field notes and illustrative material are never verified.
+    for (const id of ['ans-jrt-new-price', 'ans-jrt-out-of-stock', 'ans-ski-where-to-start', 'ans-astm-reference']) expect((byId.get(id) as Answer).status, id).not.toBe('verified')
   })
 
   it('each keeps the provenance of the content it restates', () => {

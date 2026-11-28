@@ -1156,6 +1156,119 @@ async function screeningSuite(browser, base) {
   }
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Programs & seasons                                                  */
+/* ------------------------------------------------------------------ */
+async function programsSuite(browser, base) {
+  current = 'Programs & seasons'
+  console.log('\n' + current)
+  const denver = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+  const day = (n) => denver(new Date(Date.now() + n * 86400000))
+  const today = day(0)
+  const tag = RUN_TAG.replace(/\s+/g, '-').toLowerCase()
+  const now = new Date().toISOString()
+  const base0 = { type: 'program', status: 'unverified', createdAt: now, updatedAt: now, departmentIds: [], sourceIds: [] }
+  const promo = {
+    ...base0,
+    id: `prog-${tag}-promo`,
+    title: `${RUN_TAG} flash sale`,
+    kind: 'promotion',
+    terms: [{ id: 'now', label: 'This week', from: day(-1), to: day(1), rules: ['10% off'], exclusions: [], status: 'verified', source: 'E2E memo' }],
+  }
+  // Season prep: a window that opens in 10 days, with last year's terms only.
+  const md = (d) => d.slice(5)
+  const seasonal = {
+    ...base0,
+    id: `prog-${tag}-season`,
+    title: `${RUN_TAG} winter program`,
+    kind: 'seasonal',
+    recurStart: md(day(10)),
+    recurEnd: md(day(40)),
+    terms: [{ id: 'last', label: 'Last season', from: day(-355), to: day(-325), rules: ['Old rule'], exclusions: [], status: 'verified', source: 'E2E memo' }],
+  }
+  const ans = {
+    type: 'answer',
+    id: `ans-${tag}-promo`,
+    title: `${RUN_TAG} is the flash sale on?`,
+    status: 'verified',
+    source: 'E2E memo',
+    answer: 'Yes, 10% off this week.',
+    aka: [],
+    departmentIds: ['dept-ski'],
+    programIds: [promo.id],
+    links: [],
+    createdAt: now,
+    updatedAt: now,
+  }
+  const created = []
+  try {
+    const bad = await api(base, '/api/entities', jsonPost({ entity: { ...promo, terms: [{ ...promo.terms[0], source: undefined, sourceIds: ['src-starter'] }] } }))
+    ok('server refuses a Verified term backed only by an unauthorized source', bad.status === 400 && /authorized/.test(bad.body?.error || ''), bad.body?.error)
+    for (const e of [promo, seasonal, ans]) {
+      const r = await api(base, '/api/entities', jsonPost({ entity: e }))
+      ok(`creates ${e.type} ${e.id.slice(-6)}`, r.status === 200, r.body?.error)
+      if (r.status === 200) created.push(e.id)
+    }
+
+    const { ctx, page, errors } = await newPage(browser, 'iPhone SE', base)
+    await page.goto(base + '/', { waitUntil: 'networkidle' })
+    const row = page.locator('.homesec', { hasText: 'Happening now' }).locator('.pick', { hasText: promo.title })
+    ok('Home → Happening now lists a running promotion', await row.isVisible())
+    ok('…with its state and end in words', /Running now/.test(await row.innerText()) && /Ends tomorrow/.test(await row.innerText()))
+    const seasonRow = page.locator('.homesec', { hasText: 'Happening now' }).locator('.pick', { hasText: seasonal.title })
+    ok('a season opening within its lead time shows as awaiting verification', /Awaiting verification/.test(await seasonRow.innerText().catch(() => '')))
+
+    await page.goto(base + `/programs/${seasonal.id}`, { waitUntil: 'networkidle' })
+    ok('program screen: no current terms → awaiting, last season fenced off', (await page.locator('.trust', { hasText: 'Awaiting verification' }).isVisible()) && (await page.locator('.lastseason summary', { hasText: 'last season, not current policy' }).isVisible()))
+    await a11yCheck(page, 'Program screen')
+
+    await page.goto(base + `/answers/${ans.id}`, { waitUntil: 'networkidle' })
+    ok('a verified answer about a verified running promotion reads Verified', (await page.locator('.trust__label').first().innerText()) === 'Verified')
+    const p1 = await entity(base, promo.id)
+    await api(base, '/api/entities', jsonPost({ entity: { ...p1, terms: [{ ...p1.terms[0], status: 'unverified' }] }, baseUpdatedAt: p1.updatedAt }))
+    await page.goto(base + `/answers/${ans.id}`, { waitUntil: 'networkidle' })
+    ok('weakest link: unconfirmed program terms make the answer Not verified', (await page.locator('.trust__label').first().innerText()) === 'Not verified')
+    ok('…and it says why', await page.locator('.trust', { hasText: 'Relies on' }).isVisible())
+    ok('…and holds back the customer wording', (await page.locator('.saythis').count()) === 0)
+    ok('no console errors (reader)', errors.length === 0, errors.join(' | '))
+    await ctx.close()
+
+    // Owner: season prep from Review, then edit and compare.
+    const ed = await newPage(browser, 'iPhone 13', base)
+    await unlockByStorage(ed.page, base)
+    await ed.page.goto(base + '/review/season', { waitUntil: 'networkidle' })
+    const item = ed.page.locator('.seasonq__item', { hasText: seasonal.title })
+    ok('Review → Season prep lists the program', await item.isVisible())
+    await item.locator('button', { hasText: 'Start' }).click()
+    await ed.page.waitForURL(`**/programs/${seasonal.id}`)
+    await ed.page.waitForTimeout(400)
+    const after = await entity(base, seasonal.id)
+    const draft = after.terms.find((t) => t.id !== 'last')
+    ok('season prep adds an unverified draft copied from last season', draft && draft.status === 'unverified' && draft.rules[0] === 'Old rule' && draft.from === `${day(10).slice(0, 4)}-${seasonal.recurStart}`)
+    ok('…and leaves last season untouched', after.terms.find((t) => t.id === 'last').status === 'verified')
+    // The draft editor opens on the program screen after starting from the program page; from Review we open it here.
+    await ed.page.reload({ waitUntil: 'networkidle' })
+    ok('program shows the draft as awaiting verification', await ed.page.locator('.trust', { hasText: 'Awaiting verification' }).first().isVisible())
+    await ed.page.locator('.program__current button', { hasText: 'Edit these terms' }).click()
+    await ed.page.fill('#t-rules', 'Old rule\nNew rule')
+    await ed.page.selectOption('#t-status', 'verified')
+    await ed.page.fill('#t-source', 'E2E memo')
+    await ed.page.locator('button', { hasText: 'Save terms' }).click()
+    await ed.page.waitForTimeout(600)
+    const final = await entity(base, seasonal.id)
+    ok('owner verifies the draft in the term editor', final.terms.find((t) => t.id === draft.id)?.status === 'verified')
+    await ed.page.reload({ waitUntil: 'networkidle' })
+    ok('…then it is coming up, not awaiting', await ed.page.locator('.trust', { hasText: 'Coming up' }).isVisible())
+    const cmp = ed.page.locator('#compare')
+    ok('compare seasons shows the added rule', /New rule/.test(await cmp.innerText()) && (await cmp.locator('.diff--add').count()) === 1)
+    ok('no console errors (owner)', ed.errors.length === 0, ed.errors.join(' | '))
+    await ed.ctx.close()
+  } finally {
+    for (const id of created) await api(base, `/api/entities?id=${id}`, { method: 'DELETE', headers: { 'x-ops-key': KEY } })
+  }
+}
+
 async function main() {
   const browser = await chromium.launch()
   let srv = null
@@ -1177,6 +1290,7 @@ async function main() {
     await a11ySuite(browser, base)
     await toolkitSuite(browser, base)
     await screeningSuite(browser, base)
+    await programsSuite(browser, base)
     if (!REMOTE) await privateSuite(browser)
     if (!REMOTE) await passkeySuite(browser)
     else console.log('\nPrivate mode: skipped against a deployment (needs a server started with OPS_PRIVATE=1) — run locally.')

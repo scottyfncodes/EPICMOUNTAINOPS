@@ -24,14 +24,20 @@ export function trustOf(status: Status, lastVerifiedAt?: string) {
   }
 }
 
-export function TrustStrip({ entity }: { entity: Entity }) {
-  const t = trustOf(entity.status, entity.lastVerifiedAt)
+/**
+ * `status` overrides the entity's own status — e.g. an answer shown at the
+ * weaker trust of the program terms it relies on; `why` says so in words.
+ */
+export function TrustStrip({ entity, status, why }: { entity: Pick<Entity, 'status' | 'lastVerifiedAt' | 'illustrative'>; status?: Status; why?: string }) {
+  const s = status ?? entity.status
+  const t = trustOf(s, s === entity.status ? entity.lastVerifiedAt : undefined)
   return (
     <div className={`trust trust--${t.tone}`} role="note" aria-label={`Trust: ${t.label}`}>
-      <StatusGlyph status={entity.status} size={16} />
+      <StatusGlyph status={s} size={16} />
       <div>
         <b className="trust__label">{t.label}</b>
         <span className="trust__detail">{t.detail}</span>
+        {why && <span className="trust__detail trust__illus">{why}</span>}
         {entity.illustrative && <span className="trust__detail trust__illus">Illustrative example — not a real procedure.</span>}
       </div>
     </div>

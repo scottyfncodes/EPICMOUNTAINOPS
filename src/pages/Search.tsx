@@ -5,7 +5,7 @@ import { ResultList } from '../components/Results'
 import { buildIndex, KIND_LABEL, runSearch, type ResultKind } from '../lib/search'
 import { useAtlas, useStore } from '../lib/store'
 
-const ORDER: ResultKind[] = ['answer', 'glossary', 'workflow', 'step', 'system', 'equipment', 'department', 'section', 'note', 'source']
+const ORDER: ResultKind[] = ['answer', 'program', 'glossary', 'workflow', 'step', 'system', 'equipment', 'department', 'section', 'note', 'source']
 
 export function SearchPage() {
   const atlas = useAtlas()

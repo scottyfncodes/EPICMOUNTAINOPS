@@ -268,26 +268,12 @@ Why passkeys rather than *Sign in with Google*: Google needs an OAuth client tha
 | Temporary config | A branch-scoped Preview `OPS_EDIT_KEY` and `OPS_READ_KEY` (branch `claude/emo-2-0-proposal-kd4lst`) from Phase 0 testing still exist: the available tooling cannot delete environment variables. Remove both in Vercel → Project → Settings → Environment Variables. They never apply to Production. |
 | Test data | Remote end-to-end runs write `E2E`-tagged records to the preview database (never production). |
 
-### Phase 2 starting point — programs and seasons (not started)
+### Phase 2 — programs and seasons ✅ shipped (28 Nov 2026)
 
-Scope as in §4 and §8: the `program` entity with `terms[]`, a pure `lifecycle(program, today)` in `shared/` (America/Denver calendar dates, "today" from the payload's `serverTime`), Happening Now on Home, a program screen with history and season compare, Review → *Season prep*, and weakest-link trust for answers that rely on a program term.
-
-Where it plugs in:
-
-| Need | Existing place |
-|---|---|
-| Type, validation, integrity | `shared/types.ts`, `shared/validate.ts` (follow `Answer` / `validateAnswer`) |
-| Starter content | `shared/seed.ts` → seed v4 via `SEED_UPDATES` (illustrative, never Verified) |
-| Happening Now | `src/pages/Home.tsx`, between the search box and Departments |
-| Trust wording | `src/components/Trust.tsx` (`trustOf` / `TrustStrip` take a status; pass the effective one) |
-| Search | `src/lib/search.ts` (`buildDocs`, `KIND_WEIGHT`) |
-| Editing | `SCHEMAS` + `blankEntity` in `src/components/Forms.tsx`; *Add* in `src/pages/AddInfo.tsx` |
-| Season prep | `src/pages/Review.tsx` |
-
-Decisions to settle before Phase 2 begins:
-
-*Public sources are now in the atlas (seed v4, `src-pub-*`), so decision 1 can start from them. Review also holds an open conflict: the Toolkit's trade-in tiers (50% / 40%, new-from-us only) vs the public page (50%, new or used, even after more than a year).*
-
-1. Which programs to model first, and from which **public** sources (only claims a linked official public page explicitly supports may be Verified).
-2. Default review lead time (proposed 30 days) and the *upcoming* window (proposed 14 days).
-3. Whether terms may be Verified against a public page alone, or also need first-hand confirmation.
+- `program` entity (in `entities`, no schema change): kind, departments, stores, an optional yearly window (`recurStart`/`recurEnd` as MM-DD, may wrap the year) with `reviewLeadDays`, and `terms[]` — one per season, each with dates, eligibility, rules, exclusions, trust and sources. Verified terms need an authorized source, enforced by the server like any item.
+- `shared/programs.ts`: `lifecycle(program, today)` (active · awaiting · upcoming · dormant · expired, as in §4), `effectiveStatus` (weakest-link trust), `compareTerms`, `draftNextTerm`, `validateProgram`. "Today" is the America/Denver date from the server's clock.
+- Home → **Happening now**; `/programs` and the program screen with history and **Compare seasons**; owner term editor; **Review → Season prep**; programs in search, Explore and *Add*. Unit-tested with fixed dates; 22 end-to-end checks.
+- Decisions taken: lead time 30 days, upcoming window 14 days; the store's own public pages are authorized sources for exactly what they state, so answers and terms restating only them are Verified (seed v5). Field notes and illustrative content stay unverified.
+- Seed v5: 7 programs (Black Friday 2026, Epic Pass holder benefits 2026–27, season rentals 2026–27, Junior Trade, Tune for Life with a yearly Oct 1 – Jan 31 window, Colorado e-bike credit, Trek Financing), a **Bike Shop** department with six answers, 20+ verified answers with customer wording, and the Toolkit change below.
+- Toolkit: equipment first bought **used** from us now earns the trade-in tiers (owner switch on the policy page), per the public Junior Trade page.
+- Not built: `ask` branching and *Promote to answer* (Phase 3); program relations (`stacks-with`, `excludes`).

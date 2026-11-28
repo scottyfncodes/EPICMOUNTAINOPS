@@ -12,11 +12,15 @@ import { stepGaps } from '../explorer/routing'
 import { api } from '../lib/api'
 import { useCapture } from '../lib/capture'
 import { ACCENTS, fmtDate, hrefFor, relTime, STATUS_META, TYPE_META } from '../lib/meta'
-import { useAtlas, useStore } from '../lib/store'
+import { usePrograms } from '../lib/programs'
+import { useAtlas, useStore, useToday } from '../lib/store'
+import { draftNextTerm, rangeText, whenText } from '../../shared/programs'
+import { StateMark } from './Programs'
 
-type Tab = 'queue' | 'gaps' | 'notes' | 'sources' | 'deleted' | 'integrity'
+type Tab = 'queue' | 'season' | 'gaps' | 'notes' | 'sources' | 'deleted' | 'integrity'
 const TABS: { id: Tab; label: string; path: string }[] = [
   { id: 'queue', label: 'Queue', path: '/review' },
+  { id: 'season', label: 'Season prep', path: '/review/season' },
   { id: 'gaps', label: 'Gaps', path: '/review/gaps' },
   { id: 'notes', label: 'Observations', path: '/review/notes' },
   { id: 'sources', label: 'Sources', path: '/review/sources' },
@@ -53,6 +57,8 @@ export function Review() {
   }, [atlas])
   const gapCount = gaps.reduce((n, g) => n + g.items.length, 0)
   const unknownCount = gaps.reduce((n, g) => n + g.items.filter((i) => i.kind === 'unknown').length, 0)
+  const programs = usePrograms()
+  const seasonPrep = programs.filter(({ life }) => life.state === 'awaiting')
   const issues = useMemo(() => integrityReport(atlas.all, new Set(atlas.images.keys())), [atlas])
 
   const queue = useMemo(() => {
@@ -74,6 +80,7 @@ export function Review() {
 
   const counts: Record<Tab, number> = {
     queue: openQuestions.length + content.filter((e) => e.status === 'outdated' || e.status === 'unverified').length,
+    season: seasonPrep.length,
     gaps: gapCount,
     notes: observations.length,
     sources: atlas.list('source').length,
@@ -188,6 +195,8 @@ export function Review() {
         </>
       )}
 
+      {tab === 'season' && <SeasonPrep items={seasonPrep} />}
+
       {tab === 'gaps' && (
         <section className="section">
           <p className="lede lede--small">
@@ -293,6 +302,77 @@ export function Review() {
 }
 
 /** Verification progress per department (workflows + their steps). */
+/**
+ * Season prep: programs whose window is open or about to open without
+ * confirmed terms. Nothing reactivates on its own — the owner starts the new
+ * season as an unverified draft (copied from the last one) and verifies it.
+ */
+function SeasonPrep({ items }: { items: ReturnType<typeof usePrograms> }) {
+  const { canEdit, save, toast } = useStore()
+  const today = useToday()
+  const navigate = useNavigate()
+  if (!items.length)
+    return (
+      <section className="section">
+        <EmptyState icon="check" title="Nothing needs new terms">
+          Programs appear here when their season is running, or opens within its review lead time (30 days unless set), without confirmed terms.
+        </EmptyState>
+      </section>
+    )
+  return (
+    <section className="section">
+      <header className="section__head">
+        <div>
+          <div className="kicker kicker--signal">Before the season</div>
+          <h2 className="section__title">Programs awaiting verification</h2>
+        </div>
+      </header>
+      <ul className="seasonq">
+        {items.map(({ program: p, life }) => (
+          <li key={p.id} className="seasonq__item">
+            <div className="seasonq__body">
+              <Link to={hrefFor(p)} className="seasonq__title">
+                {p.title}
+              </Link>
+              <div className="seasonq__meta">
+                <StateMark state={life.state} />
+                {whenText(life) && <span> · {whenText(life)}</span>}
+              </div>
+              <p className="muted seasonq__why">
+                {life.term
+                  ? `“${life.term.label}” (${rangeText(life.term)}) is still a draft. Confirm it against an authorized source, then mark it Verified.`
+                  : `No terms for the ${life.window ? rangeText(life.window) : 'coming'} window yet${life.last ? ` — last season was “${life.last.label}”` : ''}.`}
+              </p>
+            </div>
+            {canEdit &&
+              (life.term ? (
+                <Link className="btn btn--ghost btn--small" to={hrefFor(p)}>
+                  Review draft
+                </Link>
+              ) : (
+                <button
+                  className="btn btn--primary btn--small"
+                  onClick={async () => {
+                    const draft = draftNextTerm(p, today)
+                    try {
+                      await save({ ...p, terms: [...p.terms, draft] }, { note: `Season prep: started ${draft.label}` })
+                      toast(`${draft.label} started as an unverified draft`)
+                      navigate(hrefFor(p))
+                    } catch {
+                      /* toast shown */
+                    }
+                  }}
+                >
+                  Start {draftNextTerm(p, today).label}
+                </button>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function Progress() {
   const atlas = useAtlas()
   return (

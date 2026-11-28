@@ -273,25 +273,36 @@ export interface PolicyTier {
 }
 
 export interface TradePolicy {
-  /** Age tiers for equipment originally bought new from us, youngest first. */
+  /** Age tiers for equipment originally bought from us, youngest first. */
   tiers: PolicyTier[]
+  /**
+   * Whether equipment first bought USED from us earns the same tiers. The
+   * public Junior Trade page says new or used purchases qualify; a policy
+   * saved before this field existed follows that (only `false` turns it off).
+   */
+  includesUsed?: boolean
   /** Where the terms came from, or what is still unknown. */
   note?: string
   updatedAt?: string
 }
 
 /**
- * The known policy, as given by the owner: equipment originally bought new
- * from us is credited 50% of its original price in its first two years and
- * 40% in its third. Nothing else is assumed.
+ * The known policy: the owner's tiers (50% of the original price in the first
+ * two years, 40% in the third), applied to equipment bought from us new or
+ * used — the public Junior Trade page says used purchases qualify too.
+ * Nothing else is assumed.
  */
 export const DEFAULT_POLICY: TradePolicy = {
   tiers: [
     { id: 'y1-2', label: 'Years 1–2', percent: 50 },
     { id: 'y3', label: 'Year 3', percent: 40 },
   ],
-  note: 'Set up from the terms known so far. Update the tiers here as more is confirmed.',
+  includesUsed: true,
+  note: 'Tiers as given by the owner. Used purchases from us are included because the public Junior Trade page (read 28 Nov 2026) says equipment bought new or used earns 50% of the original purchase price, even when kept more than one year.',
 }
+
+/** Whether this origin earns the policy tiers. */
+export const policyCovers = (origin: TradeOrigin, policy: TradePolicy) => origin === 'new-from-us' || (origin === 'used-from-us' && policy.includesUsed !== false)
 
 export function validatePolicy(raw: unknown): TradePolicy {
   if (!raw || typeof raw !== 'object') throw new ProductError('Expected a policy')
@@ -309,7 +320,7 @@ export function validatePolicy(raw: unknown): TradePolicy {
     return { id, label, percent: Math.round(percent * 100) / 100 }
   })
   const note = typeof r.note === 'string' ? r.note.trim().slice(0, 1000) : undefined
-  return { tiers, note: note || undefined }
+  return { tiers, includesUsed: r.includesUsed !== false, note: note || undefined }
 }
 
 /* ------------------------------------------------------------------ */
@@ -389,14 +400,14 @@ export function policyMax(originalCents: number, policy: TradePolicy): number {
 
 /**
  * The credit for one trade-in. Calculated only for equipment originally bought
- * new from us, in a configured tier, with an original price; everything else
+ * from us (new, or used when the policy includes used purchases), in a configured tier, with an original price; everything else
  * is unresolved until a verified credit is entered.
  */
 export function tradeCredit(t: TradeIn, policy: TradePolicy): TradeResult {
   const flags: Flag[] = []
   const tier = policy.tiers.find((x) => x.id === t.age)
   const orig = t.originalCents
-  const policyCents = t.origin === 'new-from-us' && tier && orig !== undefined && orig > 0 ? percentOf(orig, tier.percent) : null
+  const policyCents = policyCovers(t.origin, policy) && tier && orig !== undefined && orig > 0 ? percentOf(orig, tier.percent) : null
 
   if (t.manualCents !== undefined) {
     const m = t.manualCents

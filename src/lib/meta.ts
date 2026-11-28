@@ -16,6 +16,7 @@ export const TYPE_META: Record<EntityType, { label: string; plural: string }> = 
   note: { label: 'Note', plural: 'Notes' },
   source: { label: 'Source', plural: 'Sources' },
   answer: { label: 'Answer', plural: 'Answers' },
+  program: { label: 'Program', plural: 'Programs & seasons' },
 }
 
 export const NODE_META: Record<NodeKind, { label: string; help: string }> = {
@@ -59,6 +60,8 @@ export function hrefFor(e: Pick<Entity, 'type' | 'id'> | EntityRef, nodeId?: str
       return `/review/sources#${id}`
     case 'answer':
       return `/answers/${id}`
+    case 'program':
+      return `/programs/${id}`
   }
 }
 
@@ -86,6 +89,7 @@ export const ID_PREFIX: Record<EntityType, string> = {
   note: 'note',
   source: 'src',
   answer: 'ans',
+  program: 'prog',
 }
 
 export function fmtDate(iso?: string, withTime = false) {
