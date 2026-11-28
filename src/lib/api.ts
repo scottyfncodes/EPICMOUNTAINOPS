@@ -1,4 +1,5 @@
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
+import type { BindingRecord, BootReference, ListImport, ScreeningRecord, ScreeningSettings } from '../../shared/screening'
 import type { Product, TradePolicy } from '../../shared/toolkit'
 import type { ContentPayload, Entity, ImageMeta, VersionRecord } from '../../shared/types'
 
@@ -87,6 +88,43 @@ export const api = {
   policy: () => request<{ policy: PolicyPayload }>('/api/trade-policy').then((r) => r.policy),
   savePolicy: (policy: TradePolicy | null) =>
     request<{ policy: PolicyPayload }>('/api/trade-policy', { method: 'POST', body: JSON.stringify(policy ? { policy } : { reset: true }) }).then((r) => r.policy),
+  /* Equipment screening (owner only) */
+  screening: () => request<{ bindings: BindingRecord[]; boots: BootReference[]; settings: ScreeningSettings }>('/api/screening'),
+  saveScreening: <T extends ScreeningRecord>(record: Partial<T> & { kind: T['kind'] }, opts: { baseUpdatedAt?: string; note?: string } = {}) =>
+    request<{ record: T }>('/api/screening', { method: 'POST', body: JSON.stringify({ record, ...opts }) }).then((r) => r.record),
+  importBindingList: (imp: ListImport) => request<{ added: number; updated: number }>('/api/screening', { method: 'POST', body: JSON.stringify({ import: imp }) }),
+  removeScreening: (id: string) => request<{ ok: true }>(`/api/screening?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  screeningHistory: (id: string) =>
+    request<{ history: { id: number; action: string; note?: string; createdAt: string }[] }>(`/api/screening?history=${encodeURIComponent(id)}`).then((r) => r.history),
+  saveScreeningSettings: (settings: ScreeningSettings) =>
+    request<{ settings: ScreeningSettings }>('/api/screening', { method: 'POST', body: JSON.stringify({ settings }) }).then((r) => r.settings),
+  uploadScreeningPhoto: (photo: { dataUrl: string; width: number; height: number }) =>
+    request<{ photo: { id: string } }>('/api/screening', { method: 'POST', body: JSON.stringify({ photo }) }).then((r) => r.photo),
+}
+
+/**
+ * Screening photos are owner-only, so an <img src> (which can't carry the
+ * edit-key header) isn't enough: fetch with the same headers as every API
+ * call and hand back a blob URL. Cached for the page's lifetime.
+ */
+const photoCache = new Map<string, Promise<string>>()
+export function screeningPhotoUrl(id: string): Promise<string> {
+  let p = photoCache.get(id)
+  if (!p) {
+    const headers: Record<string, string> = { 'x-ops-client': '1' }
+    if (sessionKey) headers['x-ops-key'] = sessionKey
+    p = fetch(`/api/screening?photo=${encodeURIComponent(id)}`, { headers }).then(async (r) => {
+      if (!r.ok) throw new ApiError(r.status, r.status === 401 ? 'Owner only' : 'Photo unavailable')
+      return URL.createObjectURL(await r.blob())
+    })
+    p.catch(() => photoCache.delete(id))
+    photoCache.set(id, p)
+  }
+  return p
+}
+export function forgetScreeningPhotos() {
+  for (const p of photoCache.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {})
+  photoCache.clear()
 }
 
 export type PolicyPayload = TradePolicy & { custom: boolean }

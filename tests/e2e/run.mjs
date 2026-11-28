@@ -1082,6 +1082,80 @@ async function toolkitSuite(browser, base) {
   }
 }
 
+async function screeningSuite(browser, base) {
+  current = 'Equipment screening'
+  console.log('\n' + current)
+  // Owner-only reference: nothing anonymous or read-only reaches it.
+  ok('screening reference refused without the owner', (await api(base, '/api/screening')).status === 401)
+  if (READ_KEY) ok('screening reference refused to the read key', (await api(base, '/api/screening', { headers: { 'x-ops-key': READ_KEY } })).status === 401)
+
+  // Test records, clearly tagged (never real manufacturer data).
+  const mfr = RUN_TAG
+  const src = { title: `${RUN_TAG} test list`, authorized: true }
+  const today = new Date().toISOString().slice(0, 10)
+  const season = (await api(base, '/api/screening', { headers: { 'x-ops-key': KEY } })).body
+  const s = season.settings?.season || (() => { const d = new Date(); const y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}` })()
+  const imp = await api(base, '/api/screening', jsonPost({ import: { season: s, listStatus: 'indemnified', source: src, verifiedOn: today, rows: [{ manufacturer: mfr, model: 'Listed One', aliases: ['LO1'], indemnification: 'indemnified' }] } }))
+  ok('owner imports a manufacturer list', imp.status === 200 && imp.body.added + imp.body.updated === 1)
+  const red = await api(base, '/api/screening', jsonPost({ record: { kind: 'binding', manufacturer: mfr, model: 'Reject Two', aliases: [], commonReject: true, distinguishing: 'Test record', seasons: [{ season: s, indemnification: 'not-indemnified', eligibility: 'ineligible', rejectionReason: 'Test reason', source: src, policySource: src, verifiedOn: today }] } }))
+  ok('owner saves a binding record', red.status === 200)
+  await api(base, '/api/screening', jsonPost({ record: { kind: 'boot', topic: 'toe-lug', condition: 'unacceptable', title: `${RUN_TAG} toe lug`, photos: [], criterion: 'Test criterion', source: src, verifiedOn: today } }))
+
+  const { ctx, page, errors } = await newPage(browser, 'iPhone SE', base, { bypassCSP: true })
+  try {
+    await unlockByStorage(page, base)
+    await page.goto(base + '/toolkit/bindings', { waitUntil: 'networkidle' })
+    ok('tool strip links every toolkit tool', (await page.locator('.tk-tool').allInnerTexts()).map((t) => t.trim()).join() === 'Quote,Screen,Bindings,Rejects,Boots')
+    await page.locator('input[aria-label="Search bindings"]').fill('LO1')
+    ok('instant search finds a binding by alias', (await page.locator('.scr-row', { hasText: 'Listed One' }).count()) === 1)
+    ok('confirmed indemnified shows GREEN', (await page.locator('.scr-row.sig--green', { hasText: 'Listed One' }).count()) === 1)
+    await page.locator('input[aria-label="Search bindings"]').fill('zzq no such binding')
+    const nf = await page.locator('.scr-notfound').innerText()
+    ok('no result is AMBER and never called non-indemnified', /does not mean it is non-indemnified/.test(nf) && (await page.locator('.scr-notfound .sig--amber').count()) === 1)
+    await page.locator('input[aria-label="Search bindings"]').fill('Reject Two')
+    await page.locator('.scr-row', { hasText: 'Reject Two' }).tap()
+    await page.locator('.sig-panel').waitFor()
+    ok('binding detail shows RED with the reason', (await page.locator('.sig-panel').getAttribute('data-signal')) === 'red' && /Test reason/.test(await page.locator('.sig-panel').innerText()))
+    ok('indemnification and eligibility shown separately', (await page.locator('.scr-factrow__k').allInnerTexts()).map((t) => t.toLowerCase()).join() === 'indemnification,jr trades eligibility')
+    await a11yCheck(page, 'Binding detail')
+    ok('no horizontal scroll at 320 px (binding)', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+
+    await page.goto(base + '/toolkit/rejects', { waitUntil: 'networkidle' })
+    ok('common rejects gallery shows the confirmed reject', (await page.locator('.scr-card', { hasText: 'Reject Two' }).count()) === 1)
+
+    // The checklist: a red binding allows (and suggests) ineligible; continue is blocked.
+    await page.goto(base + '/toolkit/screen', { waitUntil: 'networkidle' })
+    await page.locator('input[aria-label="Find the binding"]').fill('Reject Two')
+    await page.locator('.scr-bstep .scr-row', { hasText: 'Reject Two' }).tap()
+    const outcome = (label) => page.locator('.scr-outcome', { hasText: label })
+    ok('ineligible available with a verified basis', await outcome('Ineligible under verified program policy').isEnabled())
+    ok('continue blocked while a rejection stands', await outcome('Continue required inspection').isDisabled())
+    await page.getByRole('button', { name: 'Change binding' }).tap()
+    await page.getByRole('button', { name: 'Not in the reference' }).tap()
+    ok('a binding not found is never grounds to reject', await outcome('Ineligible under verified program policy').isDisabled())
+    await page.getByRole('button', { name: 'Change binding' }).tap()
+    await page.getByRole('button', { name: 'No bindings' }).tap()
+    for (const g of await page.locator('.scr-check-row').all()) await g.locator('.scr-answer--ok').tap()
+    ok('everything clear allows continue', await outcome('Continue required inspection').isEnabled())
+    await page.locator('.scr-check-row', { hasText: 'Toe lug' }).locator('.scr-answer--fail').tap()
+    ok('a fail against a verified criterion allows ineligible', await outcome('Ineligible under verified program policy').isEnabled())
+    await page.locator('.scr-check-row', { hasText: 'Heel lug' }).locator('.scr-answer--fail').tap()
+    ok('a fail without a verified criterion is flagged for a technician', /no verified unacceptable criterion/i.test(await page.locator('.scr-check-row', { hasText: 'Heel lug' }).innerText()))
+    await outcome('Hold for technician review').tap()
+    ok('the outcome is recorded', /Hold for technician review/.test(await page.locator('.scr-result').innerText()))
+    await page.reload({ waitUntil: 'networkidle' })
+    ok('the screening survives a reload', (await page.locator('.scr-result').count()) === 1)
+    ok('no horizontal scroll at 320 px (screening)', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+    await a11yCheck(page, 'Screening checklist')
+    await page.goto(base + '/toolkit/boots', { waitUntil: 'networkidle' })
+    ok('boot guide groups references by condition', (await page.locator('.scr-cond.sig--red', { hasText: `${RUN_TAG} toe lug` }).count()) === 1)
+    await a11yCheck(page, 'Boot inspection guide')
+    ok('no console errors (screening)', errors.length === 0, errors.slice(0, 3).join(' | '))
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function main() {
   const browser = await chromium.launch()
   let srv = null
@@ -1102,6 +1176,7 @@ async function main() {
     await desktopSuite(browser, base)
     await a11ySuite(browser, base)
     await toolkitSuite(browser, base)
+    await screeningSuite(browser, base)
     if (!REMOTE) await privateSuite(browser)
     if (!REMOTE) await passkeySuite(browser)
     else console.log('\nPrivate mode: skipped against a deployment (needs a server started with OPS_PRIVATE=1) — run locally.')

@@ -17,6 +17,7 @@ import {
   type Product,
 } from '../../shared/toolkit'
 import { Icon } from '../components/Icon'
+import { ToolStrip } from './screening/parts'
 import { Sheet } from '../components/Sheet'
 import { EmptyState } from '../components/ui'
 import { api } from '../lib/api'
@@ -55,7 +56,8 @@ export function ProductsPage() {
   if (!canEdit || tk.catalogState === 'owner-only')
     return (
       <div className="page page--narrow tk">
-        <header className="tk-head">
+        <ToolStrip />
+      <header className="tk-head">
           <div>
             <p className="kicker">JR Trades toolkit</p>
             <h1 className="tk-head__title">Product lookup</h1>
@@ -84,6 +86,7 @@ export function ProductsPage() {
 
   return (
     <div className="page page--narrow tk">
+      <ToolStrip />
       <header className="tk-head">
         <div>
           <p className="kicker">JR Trades toolkit</p>

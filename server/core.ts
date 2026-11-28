@@ -3,6 +3,22 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { SEED_UPDATES, SEED_VERSION, seedEntities } from '../shared/seed.js'
 import { DEFAULT_POLICY, productKey, ProductError, validatePolicy, validateProduct, type Product, type TradePolicy } from '../shared/toolkit.js'
+import {
+  IMPORT_LIMIT as SCREENING_IMPORT_LIMIT,
+  bindingKeys,
+  isSeason,
+  mergeListImport,
+  ScreeningError,
+  validateBinding,
+  validateBoot,
+  validateSettings,
+  validateSource,
+  type BindingRecord,
+  type BootReference,
+  type ImportRow,
+  type ScreeningRecord,
+  type ScreeningSettings,
+} from '../shared/screening.js'
 import type { Entity, ImageMeta, VersionRecord } from '../shared/types.js'
 import { ID_RE, validateEntityShape, ValidationError, verificationProblem } from '../shared/validate.js'
 
@@ -62,7 +78,7 @@ export function handler(methods: Record<string, (req: Req, res: Res) => Promise<
     try {
       await fn(req, res)
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : err instanceof ValidationError || err instanceof ProductError ? 400 : 500
+      const status = err instanceof HttpError ? err.status : err instanceof ValidationError || err instanceof ProductError || err instanceof ScreeningError ? 400 : 500
       if (status >= 500) console.error('[api]', err)
       send(res, status, { error: status >= 500 ? 'Server error — your change was not saved.' : (err as Error).message })
     }
@@ -367,6 +383,28 @@ const MIGRATIONS = [
      created_at timestamptz NOT NULL DEFAULT now(),
      updated_at timestamptz NOT NULL DEFAULT now()
    )`,
+  // JR Trades equipment screening: binding indemnification records and boot
+  // condition references. Non-public reference material, so — like products —
+  // never part of `entities` or anything a reader can load.
+  `CREATE TABLE IF NOT EXISTS screening (
+     id text PRIMARY KEY,
+     kind text NOT NULL,
+     data jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     updated_at timestamptz NOT NULL DEFAULT now(),
+     deleted_at timestamptz
+   )`,
+  `CREATE TABLE IF NOT EXISTS screening_versions (
+     id bigserial PRIMARY KEY,
+     record_id text NOT NULL,
+     action text NOT NULL,
+     note text,
+     data jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS screening_versions_record_idx ON screening_versions(record_id, id DESC)`,
+  // Screening photos share the images table but are scoped away from the atlas library.
+  `ALTER TABLE images ADD COLUMN IF NOT EXISTS scope text`,
 ]
 
 let ready: Promise<void> | null = null
@@ -507,7 +545,7 @@ export async function listEntities(): Promise<Entity[]> {
 
 export async function listImages(): Promise<ImageMeta[]> {
   await ensureReady()
-  const rows = await db().query(`SELECT id, mime, width, height, bytes, caption, created_at FROM images ORDER BY created_at DESC`)
+  const rows = await db().query(`SELECT id, mime, width, height, bytes, caption, created_at FROM images WHERE scope IS NULL ORDER BY created_at DESC`)
   return rows.map((r: any) => ({
     id: r.id,
     mime: r.mime,
@@ -644,7 +682,8 @@ export async function updateImageCaption(id: string, caption: string): Promise<v
 export async function readImage(id: string): Promise<{ mime: string; data: Buffer } | null> {
   await ensureReady()
   if (!/^img-[a-f0-9]{20}$/.test(id)) return null
-  const rows = await db().query(`SELECT mime, data FROM images WHERE id = $1`, [id])
+  // Screening photos are never served here (see readScreeningPhoto).
+  const rows = await db().query(`SELECT mime, data FROM images WHERE id = $1 AND scope IS NULL`, [id])
   if (!rows.length) return null
   return { mime: (rows[0] as any).mime, data: Buffer.from((rows[0] as any).data, 'base64') }
 }
@@ -762,4 +801,159 @@ export async function savePolicy(raw: unknown): Promise<TradePolicy & { custom: 
 export async function resetPolicy(): Promise<TradePolicy & { custom: boolean }> {
   await metaDelete('trade_policy')
   return { ...DEFAULT_POLICY, custom: false }
+}
+
+/* ------------------------------------------------------------------ */
+/* JR Trades Toolkit: equipment screening                              */
+/* Owner only (requireCatalogReader / requireEditor): indemnification  */
+/* lists and shop references are non-public documentation.             */
+/* ------------------------------------------------------------------ */
+const screeningId = (prefix: 'bnd' | 'bcr') => `${prefix}-` + randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').padEnd(8, '0').slice(0, 12)
+
+export async function listScreening(): Promise<{ bindings: BindingRecord[]; boots: BootReference[] }> {
+  await ensureReady()
+  const rows = await db().query(`SELECT data FROM screening WHERE deleted_at IS NULL ORDER BY kind, lower(data->>'manufacturer'), lower(data->>'model'), data->>'title'`)
+  const all = rows.map((r: any) => r.data as ScreeningRecord)
+  return { bindings: all.filter((r): r is BindingRecord => r.kind === 'binding'), boots: all.filter((r): r is BootReference => r.kind === 'boot') }
+}
+
+/** Saves one binding or boot reference, with optimistic concurrency and a version record. */
+export async function saveScreeningRecord(raw: unknown, opts: { baseUpdatedAt?: string; note?: string } = {}): Promise<ScreeningRecord> {
+  await ensureReady()
+  const kind = (raw as any)?.kind
+  if (kind !== 'binding' && kind !== 'boot') throw new HttpError(400, 'Expected a binding or a boot reference')
+  const v = kind === 'binding' ? validateBinding(raw, catalogToday()) : validateBoot(raw, catalogToday())
+  const sql = db()
+  const prevRows = v.id ? await sql.query(`SELECT data FROM screening WHERE id = $1 AND deleted_at IS NULL`, [v.id]) : []
+  if (v.id && !prevRows.length) throw new HttpError(404, 'That record no longer exists. Reload the reference.')
+  const prev = (prevRows[0] as any)?.data as ScreeningRecord | undefined
+  if (prev && opts.baseUpdatedAt && prev.updatedAt !== opts.baseUpdatedAt)
+    throw new HttpError(409, 'This record was changed somewhere else since you opened it. Reload to see the latest version.')
+  if (v.kind === 'binding') {
+    // One record per binding: its model and aliases may not belong to another binding of the same manufacturer.
+    const mine = new Set(bindingKeys(v))
+    const others = await sql.query(`SELECT data FROM screening WHERE kind = 'binding' AND deleted_at IS NULL AND id <> $1 AND lower(data->>'manufacturer') = lower($2)`, [v.id ?? '', v.manufacturer])
+    const clash = others.map((r: any) => r.data as BindingRecord).find((o) => bindingKeys(o).some((k) => mine.has(k)))
+    if (clash) throw new HttpError(409, `${clash.manufacturer} ${clash.model} already uses this model name or alias.`)
+  }
+  const now = new Date().toISOString()
+  const id = v.id ?? screeningId(v.kind === 'binding' ? 'bnd' : 'bcr')
+  const record = { ...v, id, createdAt: prev?.createdAt ?? now, updatedAt: now, rev: (prev?.rev ?? 0) + 1 } as ScreeningRecord
+  await sql.transaction([
+    sql.query(
+      `INSERT INTO screening (id, kind, data, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+      [id, record.kind, JSON.stringify(record), now],
+    ),
+    sql.query(`INSERT INTO screening_versions (record_id, action, note, data) VALUES ($1, $2, $3, $4)`, [id, prev ? 'update' : 'create', opts.note?.slice(0, 500) ?? null, JSON.stringify(record)]),
+  ])
+  return record
+}
+
+/**
+ * Bulk import of one manufacturer list for one season, from one source. All
+ * rows are validated, merged with the existing bindings (see mergeListImport)
+ * and written in one transaction with a version record for each change.
+ */
+export async function importBindingList(raw: unknown): Promise<{ added: number; updated: number }> {
+  await ensureReady()
+  const r = (raw || {}) as Record<string, any>
+  if (!isSeason(r.season)) throw new HttpError(400, 'Season must look like 2026-27')
+  if (r.listStatus !== 'indemnified' && r.listStatus !== 'not-indemnified') throw new HttpError(400, 'Say whether the list is of indemnified or non-indemnified models')
+  const source = validateSource(r.source)
+  if (!source) throw new HttpError(400, 'Name the list this import comes from')
+  const today = catalogToday()
+  const verifiedOn = typeof r.verifiedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.verifiedOn) && r.verifiedOn <= today ? r.verifiedOn : null
+  if (!verifiedOn) throw new HttpError(400, 'Give the date the list was checked (not in the future)')
+  if (!Array.isArray(r.rows) || !r.rows.length) throw new HttpError(400, 'Nothing to import.')
+  if (r.rows.length > SCREENING_IMPORT_LIMIT) throw new HttpError(413, `Import at most ${SCREENING_IMPORT_LIMIT} rows at a time.`)
+  const rows: ImportRow[] = r.rows.map((x: any, i: number) => {
+    const b = validateBinding({ manufacturer: x?.manufacturer, model: x?.model, aliases: x?.aliases }, today)
+    if (!['indemnified', 'not-indemnified', 'unknown'].includes(x?.indemnification)) throw new HttpError(400, `Row ${i + 1}: unknown status`)
+    return { manufacturer: b.manufacturer, model: b.model, aliases: b.aliases, indemnification: x.indemnification }
+  })
+  const { bindings } = await listScreening()
+  const merged = mergeListImport(bindings, { season: r.season, listStatus: r.listStatus, source, verifiedOn, rows })
+  const sql = db()
+  const now = new Date().toISOString()
+  const note = `Imported ${source.title} (${r.season})`.slice(0, 500)
+  const queries = merged.changed.flatMap((b) => {
+    const v = validateBinding(b, today)
+    const prev = bindings.find((x) => x.id === b.id)
+    const id = prev?.id ?? screeningId('bnd')
+    const record: BindingRecord = { ...v, id, createdAt: prev?.createdAt ?? now, updatedAt: now, rev: (prev?.rev ?? 0) + 1 }
+    return [
+      sql.query(
+        `INSERT INTO screening (id, kind, data, created_at, updated_at) VALUES ($1, 'binding', $2, $3, $3)
+         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+        [id, JSON.stringify(record), now],
+      ),
+      sql.query(`INSERT INTO screening_versions (record_id, action, note, data) VALUES ($1, $2, $3, $4)`, [id, prev ? 'import' : 'create', note, JSON.stringify(record)]),
+    ]
+  })
+  await sql.transaction(queries)
+  return { added: merged.added, updated: merged.updated }
+}
+
+/** Soft delete: the record leaves the reference; its history stays. */
+export async function deleteScreeningRecord(id: string): Promise<void> {
+  await ensureReady()
+  if (!/^(bnd|bcr)-[a-z0-9]{6,32}$/.test(id)) throw new HttpError(400, 'Invalid id')
+  const sql = db()
+  const rows = await sql.query(`SELECT data FROM screening WHERE id = $1 AND deleted_at IS NULL`, [id])
+  if (!rows.length) throw new HttpError(404, 'Not found')
+  await sql.transaction([
+    sql.query(`UPDATE screening SET deleted_at = now() WHERE id = $1`, [id]),
+    sql.query(`INSERT INTO screening_versions (record_id, action, data) VALUES ($1, 'delete', $2)`, [id, JSON.stringify((rows[0] as any).data)]),
+  ])
+}
+
+export async function screeningHistory(id: string): Promise<{ id: number; action: string; note?: string; createdAt: string }[]> {
+  await ensureReady()
+  const rows = await db().query(`SELECT id, action, note, created_at FROM screening_versions WHERE record_id = $1 ORDER BY id DESC LIMIT 50`, [id])
+  return rows.map((r: any) => ({ id: Number(r.id), action: r.action, note: r.note ?? undefined, createdAt: new Date(r.created_at).toISOString() }))
+}
+
+export async function getScreeningSettings(): Promise<ScreeningSettings> {
+  try {
+    return validateSettings(await metaGet('screening_settings'))
+  } catch {
+    return {}
+  }
+}
+
+export async function saveScreeningSettings(raw: unknown): Promise<ScreeningSettings> {
+  const s = validateSettings(raw)
+  await metaSet('screening_settings', s)
+  return s
+}
+
+/**
+ * Screening photos: stored with the other images but scoped, with ids
+ * derived separately, so they never appear in (or collide with) the atlas
+ * library and are only served to the owner.
+ */
+export async function saveScreeningPhoto(input: { dataUrl?: string; width?: number; height?: number }): Promise<{ id: string; width?: number; height?: number }> {
+  await ensureReady()
+  const m = /^data:([a-z/+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(input.dataUrl || '')
+  if (!m) throw new HttpError(400, 'Expected a base64 image data URL')
+  if (!MIME_OK.includes(m[1])) throw new HttpError(415, 'Unsupported image type')
+  const bytes = Math.floor((m[2].length * 3) / 4)
+  if (bytes > 3_000_000) throw new HttpError(413, 'Image is too large after compression')
+  const id = 'img-' + createHash('sha256').update('screening:').update(m[2]).digest('hex').slice(0, 20)
+  const width = Number.isFinite(input.width) ? Math.round(input.width!) : null
+  const height = Number.isFinite(input.height) ? Math.round(input.height!) : null
+  await db().query(
+    `INSERT INTO images (id, mime, data, width, height, bytes, scope) VALUES ($1, $2, $3, $4, $5, $6, 'screening') ON CONFLICT (id) DO NOTHING`,
+    [id, m[1], m[2], width, height, bytes],
+  )
+  return { id, width: width ?? undefined, height: height ?? undefined }
+}
+
+export async function readScreeningPhoto(id: string): Promise<{ mime: string; data: Buffer } | null> {
+  await ensureReady()
+  if (!/^img-[a-f0-9]{20}$/.test(id)) return null
+  const rows = await db().query(`SELECT mime, data FROM images WHERE id = $1 AND scope = 'screening'`, [id])
+  if (!rows.length) return null
+  return { mime: (rows[0] as any).mime, data: Buffer.from((rows[0] as any).data, 'base64') }
 }
