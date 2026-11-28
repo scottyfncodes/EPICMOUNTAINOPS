@@ -29,10 +29,10 @@
 .backbtn:active {
   background: var(--ink-4);
 }
-/* Three destinations: a bottom bar on phones, the existing left rail on desktop. */
+/* Four destinations: a bottom bar on phones, the existing left rail on desktop. */
 @media (max-width: 899px) {
   .rail {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
   .rail__item {
     font-size: 12px;

@@ -1,4 +1,5 @@
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
+import type { Product, TradePolicy } from '../../shared/toolkit'
 import type { ContentPayload, Entity, ImageMeta, VersionRecord } from '../../shared/types'
 
 const KEY_STORAGE = 'ops.editKey'
@@ -77,7 +78,18 @@ export const api = {
   removePasskey: (id: string) => request<{ ok: true }>(`/api/passkey?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleted: () => request<{ entities: (Entity & { deletedAt: string })[] }>('/api/entities?deleted=1').then((r) => r.entities),
   captionImage: (id: string, caption: string) => request('/api/images', { method: 'PATCH', body: JSON.stringify({ id, caption }) }),
+  /* JR Trades Toolkit */
+  products: () => request<{ products: Product[] }>('/api/products').then((r) => r.products),
+  saveProduct: (product: Partial<Product>) => request<{ product: Product }>('/api/products', { method: 'POST', body: JSON.stringify({ product }) }).then((r) => r.product),
+  importProducts: (products: Omit<Product, 'id'>[]) =>
+    request<{ added: number; updated: number }>('/api/products', { method: 'POST', body: JSON.stringify({ import: products }) }),
+  removeProduct: (id: string) => request<{ ok: true }>(`/api/products?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  policy: () => request<{ policy: PolicyPayload }>('/api/trade-policy').then((r) => r.policy),
+  savePolicy: (policy: TradePolicy | null) =>
+    request<{ policy: PolicyPayload }>('/api/trade-policy', { method: 'POST', body: JSON.stringify(policy ? { policy } : { reset: true }) }).then((r) => r.policy),
 }
+
+export type PolicyPayload = TradePolicy & { custom: boolean }
 
 export function imageUrl(id: string) {
   // Private mode is handled by an HttpOnly read-session cookie, so the key never appears in URLs.

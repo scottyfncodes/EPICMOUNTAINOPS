@@ -3,15 +3,17 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { CaptureProvider, useCapture } from '../lib/capture'
 import { passkeysSupported } from '../lib/api'
 import { useStore } from '../lib/store'
+import { ToolkitProvider } from '../lib/toolkit'
 import { CaptureSheet } from './Capture'
 import { GlossaryPeekProvider } from './GlossaryPeek'
 import { Icon, type IconName } from './Icon'
 import { Sheet } from './Sheet'
 
-/** Three places, always one tap away: start over, look it up, learn more. */
+/** Four places, always one tap away: start over, look it up, quote a trade, learn more. */
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; also?: RegExp }[] = [
   { to: '/', label: 'Home', icon: 'home', end: true, also: /^\/(answers\/|departments\/)/ },
   { to: '/search', label: 'Search', icon: 'search' },
+  { to: '/toolkit', label: 'Toolkit', icon: 'calc', also: /^\/toolkit/ },
   { to: '/explore', label: 'Explore', icon: 'map', also: /^\/(answers$|departments$|workflows|systems|equipment|glossary|review|add)/ },
 ]
 
@@ -21,6 +23,7 @@ export function parentOf(path: string): string {
   if (/^\/glossary\/./.test(path)) return '/glossary'
   if (/^\/review\/./.test(path)) return '/review'
   if (/^\/add\/./.test(path)) return '/add'
+  if (/^\/toolkit\/./.test(path)) return '/toolkit'
   if (/^\/(answers|departments|workflows|systems|equipment|glossary|review|add)$/.test(path)) return '/explore'
   return '/'
 }
@@ -49,7 +52,9 @@ export function AppShell() {
   return (
     <CaptureProvider>
       <GlossaryPeekProvider>
-        <Shell />
+        <ToolkitProvider>
+          <Shell />
+        </ToolkitProvider>
       </GlossaryPeekProvider>
     </CaptureProvider>
   )

@@ -2,6 +2,7 @@ import { neon, type NeonQueryFunction } from '@neondatabase/serverless'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { SEED_UPDATES, SEED_VERSION, seedEntities } from '../shared/seed.js'
+import { DEFAULT_POLICY, productKey, ProductError, validatePolicy, validateProduct, type Product, type TradePolicy } from '../shared/toolkit.js'
 import type { Entity, ImageMeta, VersionRecord } from '../shared/types.js'
 import { ID_RE, validateEntityShape, ValidationError, verificationProblem } from '../shared/validate.js'
 
@@ -61,7 +62,7 @@ export function handler(methods: Record<string, (req: Req, res: Res) => Promise<
     try {
       await fn(req, res)
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : err instanceof ValidationError ? 400 : 500
+      const status = err instanceof HttpError ? err.status : err instanceof ValidationError || err instanceof ProductError ? 400 : 500
       if (status >= 500) console.error('[api]', err)
       send(res, status, { error: status >= 500 ? 'Server error — your change was not saved.' : (err as Error).message })
     }
@@ -357,6 +358,15 @@ const MIGRATIONS = [
      created_at timestamptz NOT NULL DEFAULT now()
    )`,
   `CREATE TABLE IF NOT EXISTS app_meta (key text PRIMARY KEY, value jsonb NOT NULL)`,
+  // JR Trades Toolkit: the owner's product catalog. Kept out of `entities` so
+  // prices never ride along with the atlas content a reader can load.
+  `CREATE TABLE IF NOT EXISTS products (
+     id text PRIMARY KEY,
+     match_key text NOT NULL UNIQUE,
+     data jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     updated_at timestamptz NOT NULL DEFAULT now()
+   )`,
 ]
 
 let ready: Promise<void> | null = null
@@ -637,4 +647,119 @@ export async function readImage(id: string): Promise<{ mime: string; data: Buffe
   const rows = await db().query(`SELECT mime, data FROM images WHERE id = $1`, [id])
   if (!rows.length) return null
   return { mime: (rows[0] as any).mime, data: Buffer.from((rows[0] as any).data, 'base64') }
+}
+
+/* ------------------------------------------------------------------ */
+/* JR Trades Toolkit: product catalog + trade-in policy                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The catalog holds non-public prices, so it is stricter than the atlas:
+ * only the owner (passkey session or edit key) can read it, whether or not
+ * the atlas itself is private — a read key, if one is ever shared, never
+ * opens it.
+ */
+export async function requireCatalogReader(req: Req) {
+  if (await isEditor(req)) return
+  throw new HttpError(401, 'The product catalog is available to the owner only. Sign in to use it.')
+}
+
+/** The server's "today" for date checks, a little ahead of UTC so no time zone's today is refused as "future". */
+const catalogToday = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10)
+
+const productId = () => 'prd-' + randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').padEnd(8, '0').slice(0, 12)
+
+export async function listProducts(): Promise<Product[]> {
+  await ensureReady()
+  const rows = await db().query(`SELECT data FROM products ORDER BY lower(data->>'brand'), lower(data->>'model'), data->>'condition', data->>'size'`)
+  return rows.map((r: any) => r.data as Product)
+}
+
+export async function saveProduct(raw: unknown): Promise<Product> {
+  await ensureReady()
+  const v = validateProduct(raw, catalogToday())
+  const sql = db()
+  const key = productKey(v)
+  const clash = await sql.query(`SELECT id FROM products WHERE match_key = $1`, [key])
+  const id = v.id || productId()
+  if (clash.length && (clash[0] as any).id !== id) throw new HttpError(409, 'Another product already has this SKU (or brand and model), condition and size.')
+  const prev = v.id ? await sql.query(`SELECT data FROM products WHERE id = $1`, [id]) : []
+  if (v.id && !prev.length) throw new HttpError(404, 'That product no longer exists. Reload the catalog.')
+  const now = new Date().toISOString()
+  const product: Product = { ...v, id, createdAt: (prev[0] as any)?.data?.createdAt ?? now, updatedAt: now }
+  await sql.query(
+    `INSERT INTO products (id, match_key, data, updated_at) VALUES ($1, $2, $3, now())
+     ON CONFLICT (id) DO UPDATE SET match_key = EXCLUDED.match_key, data = EXCLUDED.data, updated_at = now()`,
+    [id, key, JSON.stringify(product)],
+  )
+  return product
+}
+
+export const IMPORT_LIMIT = 2000
+
+/**
+ * Bulk import (from CSV): every row is validated first, then all are written
+ * in one transaction. A row matching an existing product (same SKU, or same
+ * brand and model, with the same condition and size) updates it.
+ */
+export async function importProducts(raw: unknown): Promise<{ added: number; updated: number }> {
+  await ensureReady()
+  if (!Array.isArray(raw) || !raw.length) throw new HttpError(400, 'Nothing to import.')
+  if (raw.length > IMPORT_LIMIT) throw new HttpError(413, `Import at most ${IMPORT_LIMIT} products at a time.`)
+  const today = catalogToday()
+  const byKey = new Map<string, ReturnType<typeof validateProduct>>()
+  raw.forEach((r, i) => {
+    try {
+      const v = validateProduct(r, today)
+      byKey.set(productKey(v), v) // a later duplicate row wins
+    } catch (e) {
+      throw new HttpError(400, `Row ${i + 1}: ${(e as Error).message}`)
+    }
+  })
+  const sql = db()
+  const keys = [...byKey.keys()]
+  const existing = await sql.query(`SELECT id, match_key, data FROM products WHERE match_key = ANY($1)`, [keys])
+  const found = new Map(existing.map((r: any) => [r.match_key as string, r]))
+  const now = new Date().toISOString()
+  const queries = keys.map((key) => {
+    const v = byKey.get(key)!
+    const prev = found.get(key) as any
+    const product: Product = { ...v, id: prev?.id ?? productId(), createdAt: prev?.data?.createdAt ?? now, updatedAt: now }
+    return sql.query(
+      `INSERT INTO products (id, match_key, data, updated_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (match_key) DO UPDATE SET data = jsonb_set(EXCLUDED.data, '{id}', to_jsonb(products.id)) || jsonb_build_object('createdAt', products.data->'createdAt'), updated_at = now()`,
+      [product.id, key, JSON.stringify(product)],
+    )
+  })
+  await sql.transaction(queries)
+  return { added: keys.length - found.size, updated: found.size }
+}
+
+export async function deleteProduct(id: string): Promise<void> {
+  await ensureReady()
+  if (!/^prd-[a-z0-9]{6,32}$/.test(id)) throw new HttpError(400, 'Invalid id')
+  const rows = await db().query(`DELETE FROM products WHERE id = $1 RETURNING id`, [id])
+  if (!rows.length) throw new HttpError(404, 'Not found')
+}
+
+/** The trade-in policy: the owner's saved version, else the known default. */
+export async function getPolicy(): Promise<TradePolicy & { custom: boolean }> {
+  const saved = await metaGet<TradePolicy>('trade_policy')
+  if (!saved) return { ...DEFAULT_POLICY, custom: false }
+  try {
+    return { ...validatePolicy(saved), updatedAt: saved.updatedAt, custom: true }
+  } catch {
+    return { ...DEFAULT_POLICY, custom: false }
+  }
+}
+
+export async function savePolicy(raw: unknown): Promise<TradePolicy & { custom: boolean }> {
+  const policy = { ...validatePolicy(raw), updatedAt: new Date().toISOString() }
+  await metaSet('trade_policy', policy)
+  return { ...policy, custom: true }
+}
+
+export async function resetPolicy(): Promise<TradePolicy & { custom: boolean }> {
+  await metaDelete('trade_policy')
+  return { ...DEFAULT_POLICY, custom: false }
 }

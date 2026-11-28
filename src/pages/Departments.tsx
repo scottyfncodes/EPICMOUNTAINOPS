@@ -115,6 +115,14 @@ export function DepartmentHub() {
         />
       </div>
       <IllustrativeBanner entity={dept} />
+      {dept.id === 'dept-jr-trades' && (
+        <section className="homesec" aria-label="Toolkit">
+          <ChoiceList
+            label="JR Trades toolkit"
+            items={[{ key: 'quote', to: '/toolkit', title: 'Build a trade quote', detail: 'Replacement equipment, trade-in credit, and a clean estimate to show the parent', lead: <Icon name="calc" /> }]}
+          />
+        </section>
+      )}
       {answers.length > 0 && (
         <section className="homesec deptqs" aria-labelledby="h-qs">
           <h2 id="h-qs" className="homehead">
