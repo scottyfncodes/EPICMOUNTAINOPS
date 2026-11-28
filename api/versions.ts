@@ -2,7 +2,7 @@ import { handler, HttpError, listVersions, query, requireReader, send } from '..
 
 export default handler({
   GET: async (req, res) => {
-    requireReader(req)
+    await requireReader(req)
     const id = query(req, 'id')
     if (!id) throw new HttpError(400, 'Missing id')
     send(res, 200, { versions: await listVersions(id) })

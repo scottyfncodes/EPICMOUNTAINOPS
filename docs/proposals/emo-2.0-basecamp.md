@@ -246,6 +246,12 @@ Each phase is one PR with a preview deployment on the preview database, e2e and 
 - **Navigation**: Back on every screen (Home from a shared link); Home · Search · Explore always one tap away; owner tools only when editing is unlocked.
 - Verified by 91 unit tests and 189 end-to-end checks locally (148 on the preview deployment, which skips the local-only private-mode suite), plus screenshot review at iPhone SE, iPhone 13 and desktop.
 
+### Owner sign-in — passkeys (after Phase 1)
+
+Typing `OPS_EDIT_KEY` was replaced as the everyday way in. The owner signs in with a **passkey** (Face ID / Touch ID / device PIN, synced by iCloud Keychain or Google Password Manager), set up once from a one-time link, and stays signed in for up to 400 days (renewed each visit, surviving restarts and deployments). Signed in, the app opens on Home with editing on; sign-out is in the top bar and in Explore. Keys remain as a fallback. Details: README → *Access*.
+
+Why passkeys rather than *Sign in with Google*: Google needs an OAuth client that only the owner can create in Google Cloud, with its secret then configured in Vercel; Neon's managed auth offers Google with shared credentials it labels development-only and would add an auth schema to the production database. Passkeys need no third-party account or secret, can't be phished, and on Android/Chrome are themselves stored in the owner's Google account. Google sign-in can still be added later beside passkeys if wanted.
+
 ### Known limitations
 
 | Area | Limitation |
@@ -258,7 +264,7 @@ Each phase is one PR with a preview deployment on the preview database, e2e and 
 | Guided paths | No *it depends* branching on answers and no *Promote to answer* from Review yet (Phase 3). Answers without a department are reachable only through Search and *All questions*. |
 | Happening Now | Not on Home until programs exist (Phase 2). |
 | Repository | The GitHub repository is public, and `shared/seed.ts` holds all starter content. Never put real or non-public content in seed files while it is; making it private is the owner's decision. |
-| Credentials | One `OPS_EDIT_KEY` serves Production and Preview; rotating it to a long random value and giving Preview its own is recommended. A remembered edit key lives in the browser's `localStorage` (mitigated by the strict CSP). `Clear-Site-Data` on lock depends on browser support. |
+| Credentials | One `OPS_EDIT_KEY` serves Production and Preview; with passkeys it is only a fallback, but rotating it to a long random value and giving Preview its own is still recommended. A remembered edit key lives in the browser's `localStorage` (mitigated by the strict CSP); passkey sign-in stores no key. `Clear-Site-Data` on sign-out depends on browser support. An installed home-screen app on iOS keeps its own cookies, so it needs one sign-in of its own. |
 | Temporary config | A branch-scoped Preview `OPS_EDIT_KEY` and `OPS_READ_KEY` (branch `claude/emo-2-0-proposal-kd4lst`) from Phase 0 testing still exist: the available tooling cannot delete environment variables. Remove both in Vercel → Project → Settings → Environment Variables. They never apply to Production. |
 | Test data | Remote end-to-end runs write `E2E`-tagged records to the preview database (never production). |
 

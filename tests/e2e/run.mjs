@@ -50,8 +50,7 @@ const ok = (name, cond, extra = '') => {
 /* ------------------------------------------------------------------ */
 /* servers                                                             */
 /* ------------------------------------------------------------------ */
-async function startServer(port, env) {
-  const dir = mkdtempSync(join(tmpdir(), 'ops-e2e-'))
+async function startServer(port, env, { dir = mkdtempSync(join(tmpdir(), 'ops-e2e-')), keepDir = false, host = '127.0.0.1' } = {}) {
   // Run Vite directly (not via npx) in its own process group so stopping it stops everything.
   const child = spawn(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(port), '--host', '127.0.0.1', '--strictPort'], {
     cwd: ROOT,
@@ -65,12 +64,12 @@ async function startServer(port, env) {
     } catch {
       child.kill('SIGTERM')
     }
-    rmSync(dir, { recursive: true, force: true })
+    if (!keepDir) rmSync(dir, { recursive: true, force: true })
   }
   let log = ''
   child.stdout.on('data', (d) => (log += d))
   child.stderr.on('data', (d) => (log += d))
-  const base = `http://127.0.0.1:${port}`
+  const base = `http://${host}:${port}`
   for (let i = 0; i < 120; i++) {
     try {
       const r = await fetch(base + '/api/health')
@@ -364,7 +363,7 @@ async function editingSuite(browser, base) {
   await page.locator('#edit-key').fill(KEY)
   await page.locator('form .btn--primary.btn--block').tap()
   await page.waitForTimeout(1000)
-  ok('unlock: key accepted', await page.locator('button[aria-label="Editing unlocked — tap to lock"]').isVisible())
+  ok('unlock: key accepted', await page.locator('button[aria-label="Signed in — tap to sign out"]').isVisible())
 
   await page.goto(base + '/workflows/wf-snb-intake', { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
@@ -811,7 +810,7 @@ async function privateSuite(browser) {
       ok('lock screen instead of content', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
       ok('lock screen says EMO is unofficial', await page.locator('.disclaimer', { hasText: 'Unofficial personal reference tool' }).isVisible())
       ok('page is marked noindex', (await page.locator('meta[name="robots"]').getAttribute('content'))?.includes('noindex'))
-      await page.locator('button', { hasText: 'Enter key' }).tap()
+      await page.locator('button', { hasText: 'Use a key instead' }).tap()
       await page.locator('#edit-key').fill(READ_KEY)
       await page.locator('label.check input').uncheck()
       await page.locator('form .btn--primary.btn--block').tap()
@@ -837,17 +836,17 @@ async function privateSuite(browser) {
     {
       const { ctx, page, errors } = await newPage(browser, 'iPhone 14 Pro', base)
       await page.goto(base + '/', { waitUntil: 'networkidle' })
-      await page.locator('button', { hasText: 'Enter key' }).tap()
+      await page.locator('button', { hasText: 'Use a key instead' }).tap()
       await page.locator('#edit-key').fill(KEY)
       await page.locator('form .btn--primary.btn--block').tap()
       await page.waitForTimeout(1500)
       ok('unlocking loads the atlas', await page.locator('.ask__title').isVisible())
-      ok('editor is unlocked', await page.locator('button[aria-label="Editing unlocked — tap to lock"]').isVisible())
+      ok('editor is unlocked', await page.locator('button[aria-label="Signed in — tap to sign out"]').isVisible())
       const imgOk = await page.evaluate(async (id) => (await fetch('/api/images?id=' + id)).status, up.body.image.id)
       ok('read session cookie lets images load (no key in URLs)', imgOk === 200)
       ok('remembered device keeps an offline copy', (await page.evaluate(() => localStorage.getItem('ops.cache.v1'))) !== null)
       page.once('dialog', (d) => d.accept())
-      await page.locator('button[aria-label="Editing unlocked — tap to lock"]').tap()
+      await page.locator('button[aria-label="Signed in — tap to sign out"]').tap()
       await page.waitForTimeout(800)
       ok('locking shows the lock screen again', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
       const after = await page.evaluate(async () => (await fetch('/api/content')).status)
@@ -863,6 +862,105 @@ async function privateSuite(browser) {
 }
 
 /* ------------------------------------------------------------------ */
+async function passkeySuite(browser) {
+  current = 'Owner sign-in (passkeys)'
+  console.log('\n' + current)
+  // WebAuthn needs a real host name: passkeys are bound to "localhost", never an IP.
+  const dir = mkdtempSync(join(tmpdir(), 'ops-e2e-pk-'))
+  let srv = await startServer(5197, { OPS_PRIVATE: '1' }, { dir, keepDir: true, host: 'localhost' })
+  const base = srv.base
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
+  page.on('console', (m) => m.type() === 'error' && !/401 \(Unauthorized\)|409 \(Conflict\)/.test(m.text()) && errors.push(m.text()))
+  // A virtual Face ID: a platform authenticator that verifies the user automatically.
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  try {
+    // Before setup: the sign-in screen says how to set it up, and still offers a key.
+    await page.goto(base + '/', { waitUntil: 'networkidle' })
+    ok('private site opens on the sign-in screen', await page.locator('h1', { hasText: 'This atlas is private' }).isVisible())
+    ok('before setup it points to the setup link', (await page.locator('.signin').innerText()).includes('setup link'))
+    ok('a key is still offered as a fallback', await page.locator('button', { hasText: 'Use a key instead' }).isVisible())
+
+    // A one-time setup link (minted here with the edit key; in production it is created for the owner).
+    const mint = await fetch(base + '/api/passkey', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ops-client': '1', 'x-ops-key': KEY }, body: '{"action":"setup-link"}' })
+    const { token } = await mint.json()
+    await page.goto(`${base}/#enroll=${token}`, { waitUntil: 'networkidle' })
+    ok('setup link opens the setup screen', await page.locator('h1', { hasText: 'Set up sign-in' }).isVisible())
+    ok('the token is removed from the address bar at once', !page.url().includes(token))
+    await page.locator('button', { hasText: 'Set up sign-in' }).tap()
+    await page.locator('.ask__title').waitFor({ timeout: 10000 })
+    ok('after Face ID: straight to Home', (await page.locator('h1').innerText()) === 'What do you need?')
+    ok('signed in as an editor (owner tools shown)', await page.locator('button[aria-label="Signed in — tap to sign out"]').isVisible())
+    const stored = await page.evaluate(() => Object.keys(localStorage))
+    ok('no key is stored on the device', !stored.includes('ops.editKey'), stored.join())
+    const cookies = await ctx.cookies(base + '/api/content') // the session lives on /api only
+    const owner = cookies.find((c) => c.name === 'ops_owner')
+    ok('session cookie: HttpOnly, SameSite=Strict, ~400 days', owner && owner.httpOnly && owner.sameSite === 'Strict' && owner.expires * 1000 - Date.now() > 390 * 86400_000)
+    const reuse = await fetch(base + '/api/passkey', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ops-client': '1' }, body: JSON.stringify({ action: 'register-options', token }) })
+    ok('the setup link works only once', reuse.status === 401)
+
+    // Stays signed in: a new visit, and a server restart (a new deployment) both open on Home.
+    await page.goto(base + '/explore', { waitUntil: 'networkidle' })
+    await page.goto(base + '/', { waitUntil: 'networkidle' })
+    ok('a new visit opens directly on Home', await page.locator('.ask__title').isVisible())
+    // (Leave the page first: the dev server's live-reload client would otherwise reload it mid-test.)
+    await page.goto('about:blank')
+    srv.stop()
+    srv = await startServer(5197, { OPS_PRIVATE: '1' }, { dir, keepDir: true, host: 'localhost' })
+    await page.goto(base + '/', { waitUntil: 'networkidle' })
+    ok('still signed in after a restart / redeploy', await page.locator('.ask__title').isVisible() && (await page.locator('.topbar__actions').count()) === 1)
+
+    // Writes through the session, only from the app itself.
+    const write = await page.evaluate(async () => {
+      const all = (await (await fetch('/api/content')).json()).entities
+      const g = all.find((e) => e.id === 'gl-fleet')
+      const body = (notes) => JSON.stringify({ entity: { ...g, notes }, baseUpdatedAt: g.updatedAt })
+      const bare = await fetch('/api/entities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body('no header') })
+      const app = await fetch('/api/entities', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ops-client': '1' }, body: body('passkey edit') })
+      return { bare: bare.status, app: app.status }
+    })
+    ok('owner can save from the app', write.app === 200)
+    ok('a write without the app header is refused (CSRF)', write.bare === 401)
+    const cross = await fetch(base + '/api/entities?id=gl-fleet', { method: 'DELETE', headers: { 'x-ops-client': '1', origin: 'https://evil.example', cookie: `ops_owner=${owner.value}` } })
+    ok('a cross-site write with the session cookie is refused', cross.status === 401)
+
+    // Devices list and sign-out.
+    await page.goto(base + '/explore', { waitUntil: 'networkidle' })
+    ok('Explore lists the passkey for this device', (await page.locator('.passkeys__item', { hasText: 'This device' }).count()) === 1)
+    page.once('dialog', (d) => d.accept())
+    await page.locator('button', { hasText: 'Sign out' }).tap()
+    await page.locator('h1', { hasText: 'This atlas is private' }).waitFor()
+    ok('sign out returns to the sign-in screen, at Home', new URL(page.url()).pathname === '/')
+    ok('signed out: content refused', (await page.evaluate(async () => (await fetch('/api/content')).status)) === 401)
+    ok('signed out: no offline copy left', (await page.evaluate(() => localStorage.getItem('ops.cache.v1'))) === null)
+
+    // Sign back in with one tap.
+    await page.getByRole('button', { name: 'Sign in', exact: true }).tap()
+    await page.locator('.ask__title').waitFor({ timeout: 10000 })
+    ok('one tap + Face ID signs back in, onto Home', await page.locator('.ask__title').isVisible())
+
+    // Removing a passkey signs it out everywhere.
+    await page.goto(base + '/explore', { waitUntil: 'networkidle' })
+    page.once('dialog', (d) => d.accept())
+    await page.locator('.passkeys__item button', { hasText: 'Remove' }).tap()
+    await page.locator('h1', { hasText: 'This atlas is private' }).waitFor()
+    const stale = await fetch(base + '/api/content', { headers: { cookie: `ops_owner=${owner.value}` } })
+    ok('a removed passkey’s sessions stop working', stale.status === 401)
+    ok('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '))
+  } finally {
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId }).catch(() => {})
+    await ctx.close()
+    srv.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 async function main() {
   const browser = await chromium.launch()
   let srv = null
@@ -883,6 +981,7 @@ async function main() {
     await desktopSuite(browser, base)
     await a11ySuite(browser, base)
     if (!REMOTE) await privateSuite(browser)
+    if (!REMOTE) await passkeySuite(browser)
     else console.log('\nPrivate mode: skipped against a deployment (needs a server started with OPS_PRIVATE=1) — run locally.')
   } catch (err) {
     results.push({ suite: current, name: 'suite crashed', pass: false, extra: String(err?.message || err).split('\n')[0] })

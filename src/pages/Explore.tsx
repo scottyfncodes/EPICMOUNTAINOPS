@@ -1,6 +1,10 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ChoiceList, type Choice } from '../components/Choices'
 import { Icon } from '../components/Icon'
 import { RouteMap } from '../components/RouteMap'
+import { api, passkeyRegister, type PasskeyInfo } from '../lib/api'
+import { fmtDate, relTime } from '../lib/meta'
 import { useAtlas, useStore } from '../lib/store'
 
 /**
@@ -11,6 +15,7 @@ import { useAtlas, useStore } from '../lib/store'
 export function Explore() {
   const atlas = useAtlas()
   const { canEdit, isPrivate, requestEdit, lock, state } = useStore()
+  const navigate = useNavigate()
   const n = (t: Parameters<typeof atlas.list>[0]) => atlas.list(t).length
   const open = atlas.list('note').filter((x) => x.kind === 'question' && !x.resolved).length
 
@@ -58,10 +63,12 @@ export function Explore() {
             <button
               className="btn btn--ghost"
               onClick={() => {
-                if (confirm('Lock editing on this device?')) lock()
+                if (!confirm('Sign out on this device?')) return
+                lock()
+                navigate('/', { replace: true })
               }}
             >
-              <Icon name="unlock" size={16} /> Lock editing
+              <Icon name="unlock" size={16} /> Sign out
             </button>
           ) : (
             <>
@@ -76,7 +83,82 @@ export function Explore() {
             </>
           )}
         </div>
+        {canEdit && <Passkeys />}
       </section>
+    </div>
+  )
+}
+
+/** The owner's passkeys: which devices can sign in, when each was last used. */
+function Passkeys() {
+  const { toast, lock } = useStore()
+  const navigate = useNavigate()
+  const [list, setList] = useState<PasskeyInfo[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const reload = () =>
+    api
+      .passkeys()
+      .then(setList)
+      .catch(() => setList([]))
+  useEffect(() => {
+    reload()
+  }, [])
+  if (!list) return null
+  return (
+    <div className="passkeys">
+      <h3 className="passkeys__title">Sign-in passkeys</h3>
+      {list.length ? (
+        <ul className="passkeys__list">
+          {list.map((k) => (
+            <li key={k.id} className="passkeys__item">
+              <Icon name="key" size={18} />
+              <span className="passkeys__main">
+                <b>{k.name}</b>
+                {k.current && <span className="tag">This device</span>}
+                <span className="passkeys__meta">
+                  Added {fmtDate(k.createdAt)}
+                  {k.lastUsedAt ? ` · last used ${relTime(k.lastUsedAt)}` : ''}
+                </span>
+              </span>
+              <button
+                className="btn btn--ghost btn--small"
+                aria-label={`Remove passkey ${k.name}`}
+                onClick={async () => {
+                  if (!confirm(k.current ? 'Remove this device’s passkey? You’ll be signed out here.' : `Remove “${k.name}”? It will no longer sign in.`)) return
+                  await api.removePasskey(k.id)
+                  if (k.current) {
+                    lock()
+                    navigate('/', { replace: true })
+                  }
+                  else reload()
+                }}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No passkeys yet — add one so this device signs in with Face ID or Touch ID.</p>
+      )}
+      <button
+        className="btn btn--ghost"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            await passkeyRegister()
+            toast('Passkey added')
+            reload()
+          } catch (e) {
+            toast((e as Error).message, 'error')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        <Icon name="plus" size={16} /> Add a passkey
+      </button>
     </div>
   )
 }

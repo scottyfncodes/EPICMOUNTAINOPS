@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { CaptureProvider, useCapture } from '../lib/capture'
+import { passkeysSupported } from '../lib/api'
 import { useStore } from '../lib/store'
 import { CaptureSheet } from './Capture'
 import { GlossaryPeekProvider } from './GlossaryPeek'
@@ -66,7 +67,7 @@ function AddButton() {
 }
 
 function Shell() {
-  const { state, atlas, canEdit, lock, offline } = useStore()
+  const { state, atlas, canEdit, lock, offline, enrollToken, owner } = useStore()
   const location = useLocation()
   const navigate = useNavigate()
   const immersive = /^\/workflows\/[^/]+/.test(location.pathname)
@@ -116,9 +117,13 @@ function Shell() {
                 </Link>
                 <button
                   className="iconbtn iconbtn--lg is-active"
-                  onClick={() => (confirm('Lock editing on this device?') ? lock() : null)}
-                  aria-label="Editing unlocked — tap to lock"
-                  title="Editing unlocked"
+                  onClick={() => {
+                    if (!confirm('Sign out on this device?')) return
+                    lock()
+                    navigate('/', { replace: true })
+                  }}
+                  aria-label="Signed in — tap to sign out"
+                  title="Signed in"
                 >
                   <Icon name="unlock" />
                 </button>
@@ -148,8 +153,18 @@ function Shell() {
         </div>
       )}
       <main className="main" id="main">
-        {state === 'loading' ? <LoadingScreen /> : state === 'error' ? <ErrorScreen /> : state === 'locked' ? <LockedScreen /> : <Outlet />}
-        {!immersive && state !== 'locked' && <Unofficial />}
+        {enrollToken && !owner ? (
+          <EnrollScreen />
+        ) : state === 'loading' ? (
+          <LoadingScreen />
+        ) : state === 'error' ? (
+          <ErrorScreen />
+        ) : state === 'locked' ? (
+          <LockedScreen />
+        ) : (
+          <Outlet />
+        )}
+        {!immersive && state !== 'locked' && !(enrollToken && !owner) && <Unofficial />}
       </main>
       <Toasts />
       <KeyDialog />
@@ -193,16 +208,82 @@ function Unofficial({ className = '' }: { className?: string }) {
   )
 }
 
+/** Runs a passkey action with a busy state and a readable error. */
+function usePasskeyAction(action: () => Promise<void>) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const run = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await action()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, err, run }
+}
+
 function LockedScreen() {
-  const { requestEdit } = useStore()
+  const { requestEdit, signIn, passkeysReady } = useStore()
+  const { busy, err, run } = usePasskeyAction(signIn)
+  const supported = passkeysSupported()
   return (
-    <div className="fullstate">
+    <div className="fullstate signin">
       <Icon name="lock" size={28} />
       <h1>This atlas is private</h1>
-      <p>Enter your key to open it on this device.</p>
-      <button className="btn btn--primary" onClick={requestEdit}>
-        Enter key
+      {passkeysReady === false ? (
+        <p>Sign-in isn’t set up on this site yet. Open your one-time setup link on this device.</p>
+      ) : supported ? (
+        <p>Sign in with your passkey — Face ID, Touch ID or your device’s PIN.</p>
+      ) : (
+        <p>This browser can’t use passkeys. Use a key, or open the app in Safari or Chrome.</p>
+      )}
+      {passkeysReady !== false && supported && (
+        <button className="btn btn--primary signin__go" onClick={run} disabled={busy}>
+          <Icon name="key" size={18} /> {busy ? 'Waiting for your device…' : 'Sign in'}
+        </button>
+      )}
+      {err && (
+        <p className="error-text" role="alert">
+          {err}
+        </p>
+      )}
+      <button className="textlink signin__alt" onClick={requestEdit}>
+        Use a key instead
       </button>
+      <Unofficial className="disclaimer--locked" />
+    </div>
+  )
+}
+
+function EnrollScreen() {
+  const { enroll } = useStore()
+  const { busy, err, run } = usePasskeyAction(enroll)
+  const supported = passkeysSupported()
+  return (
+    <div className="fullstate signin">
+      <Icon name="key" size={28} />
+      <h1>Set up sign-in</h1>
+      <p>
+        Create a passkey for Epic Mountain Ops with Face ID, Touch ID or your device’s PIN. It’s saved to your iCloud Keychain or Google Password Manager, so your other
+        devices can use it too — and this device stays signed in.
+      </p>
+      {supported ? (
+        <button className="btn btn--primary signin__go" onClick={run} disabled={busy}>
+          <Icon name="key" size={18} /> {busy ? 'Waiting for your device…' : 'Set up sign-in'}
+        </button>
+      ) : (
+        <p className="error-text">This browser can’t create passkeys. Open this link in Safari or Chrome.</p>
+      )}
+      {err && (
+        <p className="error-text" role="alert">
+          {err}
+        </p>
+      )}
+      <p className="muted signin__note">This link works once. Don’t share it.</p>
       <Unofficial className="disclaimer--locked" />
     </div>
   )
@@ -257,7 +338,7 @@ function KeyDialog() {
           {reading
             ? 'You’re reading. Changing content needs the edit key.'
             : isPrivate
-              ? 'This atlas is private. A read key opens it on this device; the edit key also allows changes.'
+              ? 'Passkeys are the usual way in. A read key opens the atlas on this device; the edit key also allows changes.'
               : 'Reading is open. Changing content needs your edit key — it’s set as OPS_EDIT_KEY in the hosting settings.'}
         </p>
         <div className="fi">

@@ -4,8 +4,24 @@
  * Every mutation is checked before it touches the database, so these run
  * without one.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { hasReadSession, isPrivate, readCookieHeader, requireEditor, requireReader, roleForKey, type Req, type Res } from '../../server/core'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  ensureReady,
+  hasReadSession,
+  isPrivate,
+  ownerCookieHeader,
+  ownerSession,
+  readCookieHeader,
+  requireEditor,
+  requireReader,
+  resetAuthCaches,
+  roleForKey,
+  savePasskeys,
+  sessionSecret,
+  type Req,
+  type Res,
+} from '../../server/core'
+import { createDevSql } from '../../server/dev-sql'
 import authApi from '../../api/auth'
 import contentApi from '../../api/content'
 import entitiesApi from '../../api/entities'
@@ -15,6 +31,13 @@ import versionsApi from '../../api/versions'
 const EDIT = 'edit-key-for-unit-tests-0001'
 const READ = 'read-key-for-unit-tests-0002'
 const saved = { ...process.env }
+
+// Owner sessions are signed with a secret the app keeps in its database: use an in-memory one.
+beforeAll(async () => {
+  ;(globalThis as any).__opsDevSql = await createDevSql('memory://')
+  resetAuthCaches()
+  await ensureReady()
+})
 
 beforeEach(() => {
   process.env.OPS_EDIT_KEY = EDIT
@@ -27,11 +50,17 @@ afterEach(() => {
   process.env = { ...saved }
 })
 
-const req = (init: { method?: string; url?: string; key?: string; cookie?: string; body?: unknown } = {}): Req =>
+const req = (init: { method?: string; url?: string; key?: string; cookie?: string; body?: unknown; app?: boolean; origin?: string } = {}): Req =>
   ({
     method: init.method || 'GET',
     url: init.url || '/',
-    headers: { ...(init.key ? { 'x-ops-key': init.key } : {}), ...(init.cookie ? { cookie: init.cookie } : {}) },
+    headers: {
+      host: 'emo.test',
+      ...(init.key ? { 'x-ops-key': init.key } : {}),
+      ...(init.cookie ? { cookie: init.cookie } : {}),
+      ...(init.app ? { 'x-ops-client': '1' } : {}),
+      ...(init.origin ? { origin: init.origin } : {}),
+    },
     body: init.body,
   }) as unknown as Req
 
@@ -104,14 +133,14 @@ describe('private mode fails closed', () => {
     expect(isPrivate()).toBe(true)
   })
 
-  it('reads need a key of either role or a read session', () => {
+  it('reads need a key of either role or a read session', async () => {
     process.env.OPS_PRIVATE = '1'
-    expect(() => requireReader(req())).toThrow(/private/)
-    expect(() => requireReader(req({ key: 'wrong' }))).toThrow(/private/)
-    expect(() => requireReader(req({ cookie: 'ops_read=forged' }))).toThrow(/private/)
-    expect(() => requireReader(req({ key: READ }))).not.toThrow()
-    expect(() => requireReader(req({ key: EDIT }))).not.toThrow()
-    expect(() => requireReader(req({ cookie: cookieFor('read') }))).not.toThrow()
+    await expect(requireReader(req())).rejects.toThrow(/private/)
+    await expect(requireReader(req({ key: 'wrong' }))).rejects.toThrow(/private/)
+    await expect(requireReader(req({ cookie: 'ops_read=forged' }))).rejects.toThrow(/private/)
+    await expect(requireReader(req({ key: READ }))).resolves.toBeUndefined()
+    await expect(requireReader(req({ key: EDIT }))).resolves.toBeUndefined()
+    await expect(requireReader(req({ cookie: cookieFor('read') }))).resolves.toBeUndefined()
   })
 })
 
@@ -154,9 +183,9 @@ describe('every mutation requires the edit key in a header', () => {
         expect(out.status).toBe(401)
       })
 
-  it('the edit key passes the check', () => {
-    expect(() => requireEditor(req({ key: EDIT }))).not.toThrow()
-    expect(() => requireEditor(req({ key: READ }))).toThrow(/Edit key/)
+  it('the edit key passes the check', async () => {
+    await expect(requireEditor(req({ key: EDIT }))).resolves.toBeUndefined()
+    await expect(requireEditor(req({ key: READ }))).rejects.toThrow(/Sign in/)
   })
 
   it('unsupported methods are refused', async () => {
@@ -200,5 +229,59 @@ describe('unlocking', () => {
     const out = res()
     await authApi(req(), out.r)
     expect(out.headers['x-robots-tag']).toMatch(/noindex/)
+  })
+})
+
+describe('owner sessions (passkey sign-in)', () => {
+  const ownerCookie = async (cid = 'cred-1') => (await ownerCookieHeader(cid)).split(';')[0]
+  beforeEach(async () => {
+    process.env.OPS_PRIVATE = '1'
+    await savePasskeys([{ id: 'cred-1', publicKey: 'x', counter: 0, name: 'iPhone · Safari', createdAt: new Date().toISOString() }])
+  })
+
+  it('the signing secret is generated once and kept in the database', async () => {
+    const a = await sessionSecret()
+    resetAuthCaches()
+    const b = await sessionSecret()
+    expect(a.length).toBeGreaterThanOrEqual(32)
+    expect(b.equals(a)).toBe(true) // survives a restart (a new deployment)
+  })
+
+  it('a session cookie lasts 400 days, is HttpOnly, SameSite=Strict, and names no secret', async () => {
+    const h = await ownerCookieHeader('cred-1')
+    expect(h).toMatch(/Max-Age=34560000/)
+    expect(h).toMatch(/HttpOnly/)
+    expect(h).toMatch(/SameSite=Strict/)
+    expect(h).not.toContain(EDIT)
+  })
+
+  it('reads and writes as the owner, from this app only', async () => {
+    const cookie = await ownerCookie()
+    expect(await ownerSession(req({ cookie }))).toMatchObject({ cid: 'cred-1' })
+    await expect(requireReader(req({ cookie }))).resolves.toBeUndefined()
+    await expect(requireEditor(req({ cookie, app: true }))).resolves.toBeUndefined()
+    await expect(requireEditor(req({ cookie, app: true, origin: 'https://emo.test' }))).resolves.toBeUndefined()
+  })
+
+  it('refuses writes that don’t come from the app itself (CSRF)', async () => {
+    const cookie = await ownerCookie()
+    await expect(requireEditor(req({ cookie }))).rejects.toThrow(/Sign in/)
+    await expect(requireEditor(req({ cookie, app: true, origin: 'https://evil.example' }))).rejects.toThrow(/Sign in/)
+  })
+
+  it('refuses forged, tampered and revoked sessions', async () => {
+    const cookie = await ownerCookie()
+    const [name, value] = cookie.split('=')
+    const [body, sig] = value.split('.')
+    const forgedBody = Buffer.from(JSON.stringify({ v: 1, cid: 'cred-1', iat: 0 })).toString('base64url')
+    for (const bad of [`${name}=${forgedBody}.${sig}`, `${name}=${body}.AAAA`, `${name}=garbage`])
+      await expect(requireReader(req({ cookie: bad }))).rejects.toThrow(/private/)
+    expect(await ownerSession(req({ cookie: await ownerCookie('cred-unknown') }))).toBeNull()
+    await savePasskeys([]) // passkey removed → every session it opened ends
+    expect(await ownerSession(req({ cookie }))).toBeNull()
+  })
+
+  it('a read-key session still never writes', async () => {
+    await expect(requireEditor(req({ cookie: cookieFor('read'), app: true }))).rejects.toThrow(/Sign in/)
   })
 })

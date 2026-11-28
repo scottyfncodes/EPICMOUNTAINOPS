@@ -19,6 +19,8 @@
   "dependencies": {
     "@dagrejs/dagre": "^1.1.5",
     "@neondatabase/serverless": "^1.0.2",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@xyflow/react": "^12.9.0",
     "minisearch": "^7.2.0",
     "react": "^19.2.0",

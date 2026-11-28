@@ -392,3 +392,60 @@
 .trustbadge {
   letter-spacing: 0.04em;
 }
+
+/* ---------- sign-in ---------- */
+.signin p {
+  max-width: 40ch;
+}
+.signin__go {
+  min-height: 52px;
+  min-width: 220px;
+  font-size: 16.5px;
+}
+.signin__alt {
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.signin__note {
+  font-size: 13.5px;
+}
+.passkeys {
+  margin-top: 24px;
+}
+.passkeys__title {
+  font-size: 16px;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.passkeys__list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.passkeys__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--paper-dim);
+}
+.passkeys__item:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.passkeys__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--paper);
+}
+.passkeys__meta {
+  flex-basis: 100%;
+  font-size: 13.5px;
+  color: var(--paper-dim);
+}

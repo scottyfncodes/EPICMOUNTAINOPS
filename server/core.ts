@@ -1,5 +1,5 @@
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless'
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { SEED_UPDATES, SEED_VERSION, seedEntities } from '../shared/seed.js'
 import type { Entity, ImageMeta, VersionRecord } from '../shared/types.js'
@@ -17,7 +17,7 @@ export class HttpError extends Error {
   }
 }
 
-export function send(res: Res, status: number, body: unknown, headers: Record<string, string> = {}) {
+export function send(res: Res, status: number, body: unknown, headers: Record<string, string | string[]> = {}) {
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -105,10 +105,38 @@ const headerKey = (req: Req) => {
   return Array.isArray(v) ? v[0] : v
 }
 
-/** Every mutation calls this. Only the edit key, in a header, authorizes a write. */
-export function requireEditor(req: Req) {
-  if (!editKey()) throw new HttpError(503, 'Editing is not configured on this server (OPS_EDIT_KEY missing).')
-  if (!keyMatches(headerKey(req))) throw new HttpError(401, 'Edit key required or incorrect.')
+/**
+ * Every mutation calls this. A write is authorized by either
+ *  - the edit key in the x-ops-key header, or
+ *  - the owner's signed-in session (passkey), sent from this app itself:
+ *    the session cookie is SameSite=Strict, and the request must carry the
+ *    app's x-ops-client header (which no cross-site form or link can send)
+ *    and, when the browser sends one, an Origin matching this site.
+ * The read-session cookie never authorizes a write.
+ */
+export async function requireEditor(req: Req) {
+  if (keyMatches(headerKey(req))) return
+  if (fromThisApp(req) && (await ownerSession(req))) return
+  if (!editKey() && !(await hasPasskeys())) throw new HttpError(503, 'Editing is not configured on this server.')
+  throw new HttpError(401, 'Sign in to make changes.')
+}
+
+/** True when the request comes from this app's own scripts, not another site. */
+export function fromThisApp(req: Req): boolean {
+  if (req.headers['x-ops-client'] !== '1') return false
+  const origin = req.headers.origin
+  if (!origin) return true
+  const host = req.headers['x-forwarded-host'] || req.headers.host
+  try {
+    return new URL(String(origin)).host === String(host)
+  } catch {
+    return false
+  }
+}
+
+/** Editor for display purposes (GET): the edit key, or the owner's session. */
+export async function isEditor(req: Req): Promise<boolean> {
+  return keyMatches(headerKey(req)) || Boolean(await ownerSession(req))
 }
 
 /* Read session.
@@ -122,7 +150,7 @@ function tokenFor(key: string): string {
   return createHmac('sha256', key).update('ops-read-session-v1').digest('base64url')
 }
 
-/** Kept for compatibility: the session token derived from the edit key. */
+/** The read-session token derived from the edit key. */
 export function readToken(): string | null {
   return editKey() ? tokenFor(editKey()) : null
 }
@@ -173,12 +201,109 @@ export function isPrivate(): boolean {
   return env === 'production' || env === 'preview'
 }
 
-/** Private mode: every read needs a valid key (either role) or a read session. */
-export function requireReader(req: Req) {
+/** Private mode: every read needs a valid key (either role), a read session, or the owner's session. */
+export async function requireReader(req: Req) {
   if (!isPrivate()) return
   if (roleForKey(headerKey(req))) return
   if (hasReadSession(req)) return
-  throw new HttpError(401, 'This atlas is private. Enter your key.')
+  if (await ownerSession(req)) return
+  throw new HttpError(401, 'This atlas is private. Sign in to open it.')
+}
+
+/* ------------------------------------------------------------------ */
+/* Owner session (passkey sign-in)                                     */
+/* A signed, HttpOnly cookie that keeps the owner signed in for up to   */
+/* 400 days (the browser maximum), refreshed on every visit. It is      */
+/* signed with a secret the app generates and keeps in its own database */
+/* — never in an environment variable, never seen by anyone — so it     */
+/* survives deployments, and preview and production never share one.   */
+/* It is valid only while the passkey that opened it is still          */
+/* registered: removing a passkey signs that device out everywhere.     */
+/* ------------------------------------------------------------------ */
+export const OWNER_COOKIE = 'ops_owner'
+export const OWNER_MAX_AGE = 400 * 86400
+
+export interface OwnerSession {
+  /** Passkey credential id that opened the session. */
+  cid: string
+  /** Issued at (seconds). */
+  iat: number
+}
+
+export interface StoredPasskey {
+  id: string
+  publicKey: string
+  counter: number
+  transports?: string[]
+  name: string
+  createdAt: string
+  lastUsedAt?: string
+}
+
+const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url')
+
+async function signToken(payload: object): Promise<string> {
+  const body = b64u(JSON.stringify(payload))
+  const sig = createHmac('sha256', await sessionSecret()).update(body).digest('base64url')
+  return `${body}.${sig}`
+}
+
+async function readToken_<T>(token: string | undefined): Promise<T | null> {
+  if (!token) return null
+  const [body, sig] = token.split('.')
+  if (!body || !sig) return null
+  const expected = createHmac('sha256', await sessionSecret()).update(body).digest('base64url')
+  if (!same(sig, expected)) return null
+  try {
+    return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as T
+  } catch {
+    return null
+  }
+}
+
+/** A signed value for short-lived ceremony state (e.g. a WebAuthn challenge). */
+export const signValue = signToken
+export const verifyValue = readToken_
+
+export async function ownerSession(req: Req): Promise<OwnerSession | null> {
+  const raw = cookie(req, OWNER_COOKIE)
+  if (!raw) return null
+  const s = await readToken_<OwnerSession & { v: number }>(raw)
+  if (!s || s.v !== 1 || typeof s.cid !== 'string' || typeof s.iat !== 'number') return null
+  if (Date.now() / 1000 - s.iat > OWNER_MAX_AGE) return null
+  const keys = await listPasskeys()
+  return keys.some((k) => k.id === s.cid) ? { cid: s.cid, iat: s.iat } : null
+}
+
+export async function ownerCookieHeader(cid: string | null): Promise<string> {
+  const secure = process.env.VERCEL ? '; Secure' : ''
+  if (!cid) return `${OWNER_COOKIE}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${secure}`
+  const token = await signToken({ v: 1, cid, iat: Math.floor(Date.now() / 1000) })
+  return `${OWNER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${OWNER_MAX_AGE}${secure}`
+}
+
+/* Passkeys are kept in app_meta (no schema change). A short cache keeps
+   session checks off the database on every request. */
+let passkeyCache: { at: number; list: StoredPasskey[] } | null = null
+
+export async function listPasskeys(): Promise<StoredPasskey[]> {
+  if (passkeyCache && Date.now() - passkeyCache.at < 30_000) return passkeyCache.list
+  const list = ((await metaGet<StoredPasskey[]>('passkeys')) || []).filter((k) => k && typeof k.id === 'string')
+  passkeyCache = { at: Date.now(), list }
+  return list
+}
+
+export async function savePasskeys(list: StoredPasskey[]): Promise<void> {
+  await metaSet('passkeys', list)
+  passkeyCache = { at: Date.now(), list }
+}
+
+export async function hasPasskeys(): Promise<boolean> {
+  try {
+    return (await listPasskeys()).length > 0
+  } catch {
+    return false
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -261,6 +386,57 @@ export function ensureReady(): Promise<void> {
     })
   }
   return ready
+}
+
+/* ------------------------------------------------------------------ */
+/* app_meta: small key/value settings kept next to the content          */
+/* ------------------------------------------------------------------ */
+export async function metaGet<T>(key: string): Promise<T | undefined> {
+  await ensureReady()
+  const rows = await db().query(`SELECT value FROM app_meta WHERE key = $1`, [key])
+  return rows.length ? ((rows[0] as any).value as T) : undefined
+}
+
+export async function metaSet(key: string, value: unknown): Promise<void> {
+  await ensureReady()
+  await db().query(`INSERT INTO app_meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [key, JSON.stringify(value)])
+}
+
+export async function metaDelete(key: string): Promise<void> {
+  await ensureReady()
+  await db().query(`DELETE FROM app_meta WHERE key = $1`, [key])
+}
+
+/**
+ * The secret that signs owner sessions: generated by the app the first time
+ * it is needed, stored only in this database. Concurrent first calls agree on
+ * one value (insert-if-absent, then read back).
+ */
+let secretPromise: Promise<Buffer> | null = null
+export function sessionSecret(): Promise<Buffer> {
+  if (!secretPromise) {
+    secretPromise = (async () => {
+      await ensureReady()
+      const sql = db()
+      await sql.query(`INSERT INTO app_meta (key, value) VALUES ('session_secret', to_jsonb($1::text)) ON CONFLICT (key) DO NOTHING`, [
+        randomBytes(32).toString('base64url'),
+      ])
+      const rows = await sql.query(`SELECT value #>> '{}' AS v FROM app_meta WHERE key = 'session_secret'`)
+      const v = (rows[0] as any)?.v as string | undefined
+      if (!v || v.length < 32) throw new Error('Session secret unavailable')
+      return Buffer.from(v, 'base64url')
+    })().catch((err) => {
+      secretPromise = null
+      throw err
+    })
+  }
+  return secretPromise
+}
+
+/** Test hook: forget cached secret and passkeys (a fresh database). */
+export function resetAuthCaches() {
+  secretPromise = null
+  passkeyCache = null
 }
 
 /**

@@ -284,6 +284,8 @@ export interface ContentPayload {
   editable: boolean
   /** True when the server runs in private mode (reads need the key or a read session). */
   private?: boolean
+  /** True when the request was signed in with the owner's passkey session. */
+  owner?: boolean
 }
 
 export interface VersionRecord {
