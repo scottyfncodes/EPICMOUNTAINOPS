@@ -11,8 +11,14 @@ export default handler({
     res.setHeader('Content-Type', img.mime)
     res.setHeader('Content-Length', String(img.data.length))
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    // Image ids are content hashes, so they never change.
-    res.setHeader('Cache-Control', isPrivate() ? 'private, max-age=31536000, immutable' : 'public, max-age=31536000, immutable')
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
+    // Image ids are content hashes, so they never change. A private atlas lets only
+    // this browser keep a copy (never a CDN or shared cache), for a day at most;
+    // locking the device clears it.
+    if (isPrivate()) {
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      res.setHeader('Vary', 'Cookie')
+    } else res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
     res.end(img.data)
   },
   POST: async (req, res) => {
