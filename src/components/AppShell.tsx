@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { CaptureProvider, useCapture } from '../lib/capture'
 import { passkeysSupported } from '../lib/api'
 import { useStore } from '../lib/store'
+import { PerksProvider } from '../lib/perks'
 import { ScreeningProvider } from '../lib/screening'
 import { ToolkitProvider } from '../lib/toolkit'
 import { CaptureSheet } from './Capture'
@@ -12,7 +13,7 @@ import { Sheet } from './Sheet'
 
 /** Four places, always one tap away: start over, look it up, quote a trade, learn more. */
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; also?: RegExp }[] = [
-  { to: '/', label: 'Home', icon: 'home', end: true, also: /^\/(answers\/|departments\/)/ },
+  { to: '/', label: 'Home', icon: 'home', end: true, also: /^\/(answers\/|departments\/|perks)/ },
   { to: '/search', label: 'Search', icon: 'search' },
   { to: '/toolkit', label: 'Toolkit', icon: 'calc', also: /^\/toolkit/ },
   { to: '/explore', label: 'Explore', icon: 'map', also: /^\/(answers$|departments$|workflows|systems|equipment|glossary|review|add)/ },
@@ -25,6 +26,7 @@ export function parentOf(path: string): string {
   if (/^\/review\/./.test(path)) return '/review'
   if (/^\/add\/./.test(path)) return '/add'
   if (/^\/toolkit\/bindings\/./.test(path)) return '/toolkit/bindings'
+  if (/^\/perks\/./.test(path)) return '/perks'
   if (/^\/toolkit\/./.test(path)) return '/toolkit'
   if (/^\/(answers|departments|workflows|systems|equipment|glossary|review|add)$/.test(path)) return '/explore'
   return '/'
@@ -56,7 +58,9 @@ export function AppShell() {
       <GlossaryPeekProvider>
         <ToolkitProvider>
           <ScreeningProvider>
-            <Shell />
+            <PerksProvider>
+              <Shell />
+            </PerksProvider>
           </ScreeningProvider>
         </ToolkitProvider>
       </GlossaryPeekProvider>

@@ -246,8 +246,8 @@ function writeCache(p: ContentPayload) {
 /** May this device keep protected data in persistent storage? (Remembered or passkey-signed-in.) */
 export const deviceIsTrusted = isTrusted
 
-/** Toolkit copies on this device: the quote in progress, the catalog, the policy, the screening reference and the screening in progress. */
-export const TOOLKIT_KEYS = ['ops.quote.v1', 'ops.catalog.v1', 'ops.policy.v1', 'ops.screening.v1', 'ops.screen.v1']
+/** Toolkit copies on this device: the quote in progress, the catalog, the policy, the screening reference, the screening in progress and employee perks. */
+export const TOOLKIT_KEYS = ['ops.quote.v1', 'ops.catalog.v1', 'ops.policy.v1', 'ops.screening.v1', 'ops.screen.v1', 'ops.perks.v1']
 
 /** Removes everything this device holds about a private atlas (and any toolkit copy). */
 function clearDeviceCopy() {

@@ -19,6 +19,19 @@ import {
   type ScreeningRecord,
   type ScreeningSettings,
 } from '../shared/screening.js'
+import {
+  CATEGORY_ID_RE,
+  DEFAULT_CATEGORIES,
+  PERK_ID_RE,
+  PerkError,
+  validateCategory,
+  validatePerk,
+  validatePersonal,
+  type Perk,
+  type PerkCategory,
+  type PerkPersonal,
+  type PerkRecord,
+} from '../shared/perks.js'
 import type { Entity, ImageMeta, VersionRecord } from '../shared/types.js'
 import { ID_RE, validateEntityShape, ValidationError, verificationProblem } from '../shared/validate.js'
 
@@ -78,7 +91,7 @@ export function handler(methods: Record<string, (req: Req, res: Res) => Promise<
     try {
       await fn(req, res)
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : err instanceof ValidationError || err instanceof ProductError || err instanceof ScreeningError ? 400 : 500
+      const status = err instanceof HttpError ? err.status : err instanceof ValidationError || err instanceof ProductError || err instanceof ScreeningError || err instanceof PerkError ? 400 : 500
       if (status >= 500) console.error('[api]', err)
       send(res, status, { error: status >= 500 ? 'Server error — your change was not saved.' : (err as Error).message })
     }
@@ -405,6 +418,31 @@ const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS screening_versions_record_idx ON screening_versions(record_id, id DESC)`,
   // Screening photos share the images table but are scoped away from the atlas library.
   `ALTER TABLE images ADD COLUMN IF NOT EXISTS scope text`,
+  // Employee perks: employee-only information, so — like the toolkit — never
+  // part of `entities` or anything the atlas content endpoint returns.
+  `CREATE TABLE IF NOT EXISTS perks (
+     id text PRIMARY KEY,
+     kind text NOT NULL,
+     data jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     updated_at timestamptz NOT NULL DEFAULT now()
+   )`,
+  `CREATE TABLE IF NOT EXISTS perk_versions (
+     id bigserial PRIMARY KEY,
+     record_id text NOT NULL,
+     action text NOT NULL,
+     note text,
+     data jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS perk_versions_record_idx ON perk_versions(record_id, id DESC)`,
+  // The owner's favorites, private notes and usage log: a table of its own,
+  // read and written only with the owner's credentials.
+  `CREATE TABLE IF NOT EXISTS perk_personal (
+     perk_id text PRIMARY KEY,
+     data jsonb NOT NULL,
+     updated_at timestamptz NOT NULL DEFAULT now()
+   )`,
 ]
 
 let ready: Promise<void> | null = null
@@ -963,4 +1001,139 @@ export async function readScreeningPhoto(id: string): Promise<{ mime: string; da
   const rows = await db().query(`SELECT mime, data FROM images WHERE id = $1 AND scope = 'screening'`, [id])
   if (!rows.length) return null
   return { mime: (rows[0] as any).mime, data: Buffer.from((rows[0] as any).data, 'base64') }
+}
+
+/* ------------------------------------------------------------------ */
+/* Employee perks                                                      */
+/* Employee-only: reading always needs a credential (any role, or the   */
+/* owner's session) — even if the atlas itself is ever made public.     */
+/* Writing, history and the personal layer (favorites, private notes,   */
+/* usage) are the owner's alone.                                        */
+/* ------------------------------------------------------------------ */
+export async function requirePerksReader(req: Req) {
+  if (roleForKey(headerKey(req))) return
+  if (hasReadSession(req)) return
+  if (await ownerSession(req)) return
+  throw new HttpError(401, 'Employee perks are private. Sign in to open them.')
+}
+
+const perkId = () => 'prk-' + randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').padEnd(8, '0').slice(0, 12)
+const categoryId = () => 'pcat-' + randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').padEnd(8, '0').slice(0, 10)
+
+/** Today's America/Denver date: perks follow the same calendar as programs. */
+const perksToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+
+function perkHttp<T>(fn: () => T): T {
+  try {
+    return fn()
+  } catch (e) {
+    if (e instanceof PerkError) throw new HttpError(400, e.message)
+    throw e
+  }
+}
+
+/**
+ * The starting categories are added once. After that they are the owner's to
+ * rename, reorder or archive — a later cold start never brings one back.
+ */
+let perksSeeded: Promise<void> | null = null
+function ensurePerkCategories(): Promise<void> {
+  if (!perksSeeded) {
+    perksSeeded = (async () => {
+      await ensureReady()
+      const sql = db()
+      const done = await sql.query(`SELECT 1 FROM app_meta WHERE key = 'perk_categories_seeded'`)
+      if (done.length) return
+      const now = new Date().toISOString()
+      await sql.transaction([
+        ...DEFAULT_CATEGORIES.map((c, i) => {
+          const rec: PerkCategory = { id: c.id, kind: 'category', title: c.title, order: (i + 1) * 10, archived: false, createdAt: now, updatedAt: now, rev: 1 }
+          return sql.query(`INSERT INTO perks (id, kind, data) VALUES ($1, 'category', $2) ON CONFLICT (id) DO NOTHING`, [c.id, JSON.stringify(rec)])
+        }),
+        sql.query(`INSERT INTO app_meta (key, value) VALUES ('perk_categories_seeded', 'true') ON CONFLICT (key) DO NOTHING`),
+      ])
+    })().catch((err) => {
+      perksSeeded = null
+      throw err
+    })
+  }
+  return perksSeeded
+}
+
+/** Categories and perks. Archived perks are the owner's working set only. */
+export async function listPerks(opts: { includeArchived: boolean }): Promise<{ categories: PerkCategory[]; perks: Perk[] }> {
+  await ensurePerkCategories()
+  const rows = await db().query(`SELECT data FROM perks ORDER BY kind, lower(data->>'title')`)
+  const all = rows.map((r: any) => r.data as PerkRecord)
+  const categories = all.filter((r): r is PerkCategory => r.kind === 'category').sort((a, b) => a.order - b.order || a.title.localeCompare(b.title))
+  const perks = all.filter((r): r is Perk => r.kind === 'perk' && (opts.includeArchived || !r.archived))
+  return { categories, perks }
+}
+
+/** Saves a perk or a category, with optimistic concurrency and a version record. */
+export async function savePerkRecord(raw: unknown, opts: { baseUpdatedAt?: string; note?: string } = {}): Promise<PerkRecord> {
+  await ensurePerkCategories()
+  const kind = (raw as any)?.kind
+  if (kind !== 'perk' && kind !== 'category') throw new HttpError(400, 'Expected a perk or a category')
+  const today = perksToday()
+  const v = perkHttp(() => (kind === 'perk' ? validatePerk(raw, today) : validateCategory(raw)))
+  const sql = db()
+  const prevRows = v.id ? await sql.query(`SELECT data FROM perks WHERE id = $1 AND kind = $2`, [v.id, kind]) : []
+  if (v.id && !prevRows.length && kind === 'perk') throw new HttpError(404, 'That perk no longer exists. Reload the list.')
+  if (v.id && !prevRows.length && kind === 'category') throw new HttpError(404, 'That category no longer exists. Reload the list.')
+  const prev = (prevRows[0] as any)?.data as PerkRecord | undefined
+  if (prev && opts.baseUpdatedAt && prev.updatedAt !== opts.baseUpdatedAt)
+    throw new HttpError(409, 'This was changed somewhere else since you opened it. Reload to see the latest version.')
+  if (v.kind === 'perk') {
+    const cat = await sql.query(`SELECT 1 FROM perks WHERE id = $1 AND kind = 'category'`, [v.categoryId])
+    if (!cat.length) throw new HttpError(400, 'That category doesn’t exist. Reload the list.')
+  }
+  const now = new Date().toISOString()
+  const id = v.id ?? (v.kind === 'perk' ? perkId() : categoryId())
+  const record = { ...v, id, createdAt: prev?.createdAt ?? now, updatedAt: now, rev: (prev?.rev ?? 0) + 1 } as PerkRecord
+  if (record.kind === 'perk') {
+    const was = prev as Perk | undefined
+    record.archivedAt = record.archived ? (was?.archived ? was.archivedAt : now) : undefined
+  }
+  const action = !prev ? 'create' : record.kind === 'perk' && record.archived !== (prev as Perk).archived ? (record.archived ? 'archive' : 'restore') : 'update'
+  await sql.transaction([
+    sql.query(
+      `INSERT INTO perks (id, kind, data, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+      [id, record.kind, JSON.stringify(record), now],
+    ),
+    sql.query(`INSERT INTO perk_versions (record_id, action, note, data) VALUES ($1, $2, $3, $4)`, [id, action, opts.note?.slice(0, 500) ?? null, JSON.stringify(record)]),
+  ])
+  return record
+}
+
+export async function perkHistory(id: string): Promise<{ id: number; action: string; note?: string; createdAt: string; status?: string }[]> {
+  await ensureReady()
+  if (!PERK_ID_RE.test(id) && !CATEGORY_ID_RE.test(id)) throw new HttpError(400, 'Invalid id')
+  const rows = await db().query(`SELECT id, action, note, created_at, data->>'status' AS status FROM perk_versions WHERE record_id = $1 ORDER BY id DESC LIMIT 50`, [id])
+  return rows.map((r: any) => ({ id: Number(r.id), action: r.action, note: r.note ?? undefined, createdAt: new Date(r.created_at).toISOString(), status: r.status ?? undefined }))
+}
+
+/** The owner's personal layer, for every perk that has one. */
+export async function listPerkPersonal(): Promise<PerkPersonal[]> {
+  await ensureReady()
+  const rows = await db().query(`SELECT data FROM perk_personal`)
+  return rows.map((r: any) => r.data as PerkPersonal)
+}
+
+/** Replaces the owner's favorite, notes and usage log for one perk. An empty one is removed. */
+export async function savePerkPersonal(raw: unknown): Promise<PerkPersonal> {
+  await ensureReady()
+  const v = perkHttp(() => validatePersonal(raw, perksToday()))
+  const sql = db()
+  const exists = await sql.query(`SELECT 1 FROM perks WHERE id = $1 AND kind = 'perk'`, [v.perkId])
+  if (!exists.length) throw new HttpError(404, 'That perk no longer exists. Reload the list.')
+  const record: PerkPersonal = { ...v, updatedAt: new Date().toISOString() }
+  if (!record.favorite && !record.notes && !record.uses.length) await sql.query(`DELETE FROM perk_personal WHERE perk_id = $1`, [v.perkId])
+  else
+    await sql.query(
+      `INSERT INTO perk_personal (perk_id, data, updated_at) VALUES ($1, $2, now()) ON CONFLICT (perk_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+      [v.perkId, JSON.stringify(record)],
+    )
+  return record
 }
