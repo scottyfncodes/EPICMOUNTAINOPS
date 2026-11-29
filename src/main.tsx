@@ -9,6 +9,7 @@ import { AnswerPage, AnswersIndex } from './pages/Answer'
 import { Explore } from './pages/Explore'
 import { DepartmentHub, DepartmentsIndex } from './pages/Departments'
 import { NotFound } from './pages/NotFound'
+import { PerkPage, PerksIndex } from './pages/Perks'
 import { ProgramPage, ProgramsIndex } from './pages/Programs'
 import { EquipmentDetail, GlossaryDetail, GlossaryIndex, SystemDetail, SystemsIndex } from './pages/Reference'
 import { WorkflowsIndex } from './pages/Workflows'
@@ -29,6 +30,7 @@ import './styles/guide.css'
 import './styles/toolkit.css'
 import './styles/screening.css'
 import './styles/programs.css'
+import './styles/perks.css'
 
 // Heavier, less-visited screens load on demand.
 const WorkflowExplorer = lazy(() => import('./explorer/Explorer').then((m) => ({ default: m.WorkflowExplorer })))
@@ -81,6 +83,8 @@ const router = createBrowserRouter([
       { path: '/answers/:id', element: <AnswerPage /> },
       { path: '/programs', element: <ProgramsIndex /> },
       { path: '/programs/:id', element: <ProgramPage /> },
+      { path: '/perks', element: <PerksIndex /> },
+      { path: '/perks/:id', element: <PerkPage /> },
       { path: '/explore', element: <Explore /> },
       { path: '/departments', element: <DepartmentsIndex /> },
       { path: '/departments/:id', element: <DepartmentHub /> },

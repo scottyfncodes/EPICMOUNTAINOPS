@@ -1,5 +1,6 @@
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import type { BindingRecord, BootReference, ListImport, ScreeningRecord, ScreeningSettings } from '../../shared/screening'
+import type { Perk, PerkCategory, PerkPersonal, PerkRecord } from '../../shared/perks'
 import type { Product, TradePolicy } from '../../shared/toolkit'
 import type { ContentPayload, Entity, ImageMeta, VersionRecord } from '../../shared/types'
 
@@ -100,6 +101,14 @@ export const api = {
     request<{ settings: ScreeningSettings }>('/api/screening', { method: 'POST', body: JSON.stringify({ settings }) }).then((r) => r.settings),
   uploadScreeningPhoto: (photo: { dataUrl: string; width: number; height: number }) =>
     request<{ photo: { id: string } }>('/api/screening', { method: 'POST', body: JSON.stringify({ photo }) }).then((r) => r.photo),
+  /* Employee perks (any signed-in reader; writes and the personal layer are the owner's) */
+  perks: () => request<{ categories: PerkCategory[]; perks: Perk[]; personal?: PerkPersonal[]; owner: boolean; serverTime: string }>('/api/perks'),
+  savePerk: <T extends PerkRecord>(record: Partial<T> & { kind: T['kind'] }, opts: { baseUpdatedAt?: string; note?: string } = {}) =>
+    request<{ record: T }>('/api/perks', { method: 'POST', body: JSON.stringify({ record, ...opts }) }).then((r) => r.record),
+  savePerkPersonal: (personal: Omit<PerkPersonal, 'updatedAt'>) =>
+    request<{ personal: PerkPersonal }>('/api/perks', { method: 'POST', body: JSON.stringify({ personal }) }).then((r) => r.personal),
+  perkHistory: (id: string) =>
+    request<{ history: { id: number; action: string; note?: string; createdAt: string; status?: string }[] }>(`/api/perks?history=${encodeURIComponent(id)}`).then((r) => r.history),
 }
 
 /**

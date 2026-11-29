@@ -1269,6 +1269,64 @@ async function programsSuite(browser, base) {
   }
 }
 
+async function perksSuite(browser, base) {
+  current = 'Employee perks'
+  console.log('\n' + current)
+  // Employee-only, even on a public atlas: nothing reaches a visitor without a credential.
+  const anon = await fetch(base + '/api/perks')
+  ok('perks refused without signing in (even when the atlas is public)', anon.status === 401)
+  const list = await api(base, '/api/perks', { headers: { 'x-ops-key': KEY } })
+  ok('owner loads the categories', list.status === 200 && list.body.categories.length >= 1)
+  const content = await api(base, '/api/content')
+  ok('perks are never part of the atlas content', content.status !== 200 || !JSON.stringify(content.body).includes('"kind":"perk"'))
+
+  // A clearly tagged test perk (never real benefit data); archived again at the end.
+  const cat = list.body.categories.find((c) => !c.archived)
+  const made = await api(base, '/api/perks', jsonPost({ record: { kind: 'perk', title: `${RUN_TAG} perk`, categoryId: cat.id, value: 'Test value', locations: [`${RUN_TAG} place`], redeem: ['Test step one', 'Test step two'], limit: { count: 2, period: 'season' } } }))
+  ok('owner adds a perk', made.status === 200)
+  const perk = made.body.record
+  ok('Verified without an official source is refused', (await api(base, '/api/perks', jsonPost({ record: { ...perk, status: 'verified' }, baseUpdatedAt: perk.updatedAt }))).status === 400)
+  if (READ_KEY) {
+    const r = await api(base, '/api/perks', { headers: { 'x-ops-key': READ_KEY } })
+    if (r.status === 200) {
+      ok('a reader gets no personal layer', r.body.personal === undefined && r.body.owner === false)
+      ok('a reader cannot write', (await api(base, '/api/perks', jsonPost({ personal: { perkId: perk.id, favorite: true } }, READ_KEY))).status === 401)
+    }
+  }
+
+  const { ctx, page, errors } = await newPage(browser, 'iPhone SE', base, { bypassCSP: true })
+  try {
+    await unlockByStorage(page, base)
+    await page.goto(`${base}/perks?q=${encodeURIComponent(RUN_TAG)}`, { waitUntil: 'networkidle' })
+    await page.waitForSelector('.perk-row')
+    ok('search finds the perk', (await page.locator('.perk-row', { hasText: `${RUN_TAG} perk` }).count()) === 1)
+    ok('perks list: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+    await a11yCheck(page, 'Perks list')
+    await page.locator('.perk-row__main', { hasText: `${RUN_TAG} perk` }).click()
+    await page.waitForSelector('.perk-key')
+    ok('detail answers what / where / how first', (await page.locator('.perk-key__q h2').allInnerTexts()).map((t) => t.trim().toLowerCase()).join('|') === 'what you get|where you can use it|how to redeem')
+    ok('an unconfirmed perk says Not verified', await page.locator('.trust', { hasText: 'Not verified' }).isVisible())
+    await page.locator('.perk__title .perk-fav').click()
+    await page.locator('button', { hasText: 'Log use' }).click()
+    await page.waitForFunction(() => document.querySelector('.perk-usage__big')?.textContent === '1')
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForSelector('.perk-key')
+    ok('favorite and usage persist', (await page.locator('.perk__title .perk-fav').getAttribute('aria-pressed')) === 'true' && (await page.locator('.perk-usage__big').innerText()) === '1')
+    ok('perk page: no horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+    const tiny = await page.evaluate(() => [...document.querySelectorAll('.perk-fav, .perk-places a, .perk-log .btn, .perk-ownerblock .btn')].filter((el) => el.getBoundingClientRect().height < 36).length)
+    ok('perk page: touch targets are large enough', tiny === 0, `${tiny} small`)
+    await a11yCheck(page, 'Perk page')
+    ok('no console errors', errors.length === 0, errors.join(' | '))
+  } finally {
+    await ctx.close()
+    const cur = (await api(base, '/api/perks', { headers: { 'x-ops-key': KEY } })).body?.perks?.find((p) => p.id === perk?.id)
+    if (cur) {
+      await api(base, '/api/perks', jsonPost({ personal: { perkId: cur.id, favorite: false, uses: [] } }))
+      await api(base, '/api/perks', jsonPost({ record: { ...cur, archived: true }, baseUpdatedAt: cur.updatedAt, note: 'E2E cleanup' }))
+    }
+  }
+}
+
 async function main() {
   const browser = await chromium.launch()
   let srv = null
@@ -1291,6 +1349,7 @@ async function main() {
     await toolkitSuite(browser, base)
     await screeningSuite(browser, base)
     await programsSuite(browser, base)
+    await perksSuite(browser, base)
     if (!REMOTE) await privateSuite(browser)
     if (!REMOTE) await passkeySuite(browser)
     else console.log('\nPrivate mode: skipped against a deployment (needs a server started with OPS_PRIVATE=1) — run locally.')

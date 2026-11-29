@@ -123,6 +123,15 @@ export function Home() {
       ) : (
         <>
           <HappeningNow />
+          <section className="homesec" aria-labelledby="h-perks">
+            <h2 id="h-perks" className="homehead">
+              For you
+            </h2>
+            <ChoiceList
+              items={[{ key: 'perks', to: '/perks', title: 'Employee perks', detail: 'What you get, where to use it, how to redeem', lead: <Icon name="gift" /> }]}
+              label="For you"
+            />
+          </section>
           <section className="homesec" aria-labelledby="h-depts">
             <h2 id="h-depts" className="homehead">
               Departments
